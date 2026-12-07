@@ -203,11 +203,12 @@ to skip the scan; it reads every object, at about a minute per half million.
    - each collection's last outcome;
    - recent runs.
 2. Click **Plan a migration**. The run plans in the API process and its page shows progress. A plan of a large
-   store takes minutes: served claims are rendered and re-minted, at about 20 ms each.
+   store takes minutes: served claims are rendered and re-minted, a few hundred a second (see [Measured](#measured)).
 3. Read the report ([Reading a plan](#reading-a-plan)).
 4. Name a successor version for each object collection that needs one, then click **Apply**.
-5. If the API restarts mid-run, the run shows as **stalled**. A cancelled or failed apply can be resumed too:
-   click **Resume**, and it continues from its cursor. Repeating work it had already done changes nothing.
+5. If the API restarts mid-run, the run shows as **stalled**. Click **Resume** to apply it again (or **Plan again**
+   for a plan that stalled). A cancelled or failed apply resumes the same way. An apply continues from the cursor
+   its last heartbeat recorded; repeating work it had already done changes nothing.
 
 Planning, applying and cancelling are `admin_write` actions, audited in `admin_auth_events` as
 `dapper_migration_*`.
@@ -268,6 +269,11 @@ QA and prod share one database. Apply each migration once, with the console of e
    the old version. So once prod is deployed, **plan and apply again**: the run picks up only what is new.
 9. **Follow up:** collection owners set `dapper_profile` to the new version in their sources and publish again any
    release the plan marked `republish` or `blocked`. Confirm the converter notes.
+
+   Publishing a release again makes a new release, with new Activities, so the claims it serves get new ids, as
+   any new release's claims do. They are not aliased to the migrated claims of the old release: those stay
+   resolvable, and keep being what citations of the old release point at. Queries serve the new release's
+   claims once it is current.
 
 ## Guarantees and limits
 

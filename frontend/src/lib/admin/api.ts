@@ -306,7 +306,7 @@ export type MigrationReport = {
     outcome: "unchanged" | "successor" | "blocked" | "no_closed_release";
     members?: number; members_replaced?: number; successor_version?: string | null; needs_version?: boolean; reason?: string;
   }[];
-  scan: null | { objects: number; same: number; covered: number; other_profile: number; uncovered: Record<string, number>; invalid: Record<string, number>; samples: string[] };
+  scan: null | { objects: number; same: number; covered: number; replaced?: number; republish?: number; other_profile: number; uncovered: Record<string, number>; invalid: Record<string, number>; samples: string[] };
   aliases_written: number;
   blocked_collections: { collection: string; reason: string }[];
   // Set when the run finishes; a report saved by a run that failed or was cancelled stops before these.

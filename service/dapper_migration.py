@@ -372,7 +372,7 @@ def _claim(con, migration_id: str, mode: str, release_versions: dict | None) -> 
             con.execute("UPDATE dapper_migrations SET release_versions = ? WHERE migration_id = ?",
                         (json.dumps(wanted, sort_keys=True), migration_id))
             state = "applying"
-        resuming = state == "applying" and run["apply"] is not None
+        resuming = state == "applying" and (run["state"] == "applying" or run["apply"] is not None)
         con.execute(f"UPDATE dapper_migrations SET state = ?, cancel_requested = 0, error = NULL, heartbeat_at = ?, "
                     f"started_at = COALESCE(started_at, ?), finished_at = NULL"
                     + ("" if resuming else ", phase = NULL, progress = '{}'") + " WHERE migration_id = ?",
@@ -391,10 +391,12 @@ class _Run:
         self.plan = run["plan"] or {}
         self.on_progress = progress or (lambda phase, detail: None)
         self.do_scan = scan and not self.apply
-        # An apply resumes from the cursor an earlier apply of this run left (it stopped); a first apply starts at
-        # the beginning (the plan's cursor only marks how far planning got).
-        self.cursor = {k: v for k, v in (run["progress"] or {}).items() if k != "counts"} \
-            if self.apply and run["apply"] is not None else {}
+        # An apply resumes from the cursor an earlier apply of this run left (it was cancelled, failed, or its
+        # process stopped); a first apply starts at the beginning. The cursor records which mode wrote it, so a
+        # plan's cursor is never taken for an apply's.
+        progress = run["progress"] or {}
+        self.cursor = {k: v for k, v in progress.items() if k not in ("counts", "mode")} \
+            if self.apply and progress.get("mode") == "apply" else {}
         self.aliases: dict[str, str] = {}       # old -> new, found by this run (planned or written)
         self.alias_from: dict[str, str] = {}    # old -> the version it was minted under
         self.covered: set[str] = set()          # ids the phases accounted for (old and new)
@@ -423,8 +425,8 @@ class _Run:
         self._last_beat = time.monotonic()
         with self.con:
             self.con.execute("UPDATE dapper_migrations SET phase = ?, progress = ?, heartbeat_at = ? WHERE "
-                             "migration_id = ?", (phase, json.dumps({**self.cursor, "counts": detail or {}},
-                                                                    sort_keys=True), _now(), self.mid))
+                             "migration_id = ?", (phase, json.dumps({**self.cursor, "counts": detail or {},
+                                                                     "mode": self.mode}, sort_keys=True), _now(), self.mid))
         row = self.con.execute("SELECT cancel_requested FROM dapper_migrations WHERE migration_id = ?",
                                (self.mid,)).fetchone()
         self.con.rollback() if not self.con.dialect.sqlite else None
@@ -1108,7 +1110,7 @@ def _end(con, migration_id, mode, state, report, error, cursor) -> None:
         con.execute(f"UPDATE dapper_migrations SET state = ?, {column} = ?, error = ?, progress = ?, finished_at = ?, "
                     "heartbeat_at = ? WHERE migration_id = ?",
                     (state, json.dumps(report, sort_keys=True, default=str), error,
-                     json.dumps(cursor or {}, sort_keys=True), _now(), _now(), migration_id))
+                     json.dumps({**(cursor or {}), "mode": mode}, sort_keys=True), _now(), _now(), migration_id))
 
 
 def plan(migration_id: str, *, scan: bool = True, progress=None, path=None) -> dict:

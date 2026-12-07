@@ -491,3 +491,107 @@ def test_a_stalled_plan_can_be_planned_again(fresh_db):
     replanned = dmig.plan(run["migration_id"], scan=False)
     assert replanned["state"] == "planned" and replanned["targets_vendored"]
     assert replanned["created_at"].endswith("Z")
+
+
+# --- the admin API (what the console calls) -----------------------------------------------------------------------
+
+SECRET = "test-gateway-secret-at-least-32-characters"
+
+
+def _admin(method, path, purpose, body=None):
+    import time
+    import uuid
+
+    import jwt
+    now = int(time.time())
+    token = jwt.encode({"iss": "claims-admin", "aud": "claims-api", "iat": now, "exp": now + 120,
+                        "jti": str(uuid.uuid4()), "sub": "admin@example.org", "purpose": purpose,
+                        "email": "admin@example.org", "email_verified": True}, SECRET, algorithm="HS256")
+    return client.request(method, f"/v1/admin/api/{path}", json=body, headers={"Authorization": f"Bearer {token}"})
+
+
+def test_the_console_plans_applies_and_cancels_through_the_admin_api(fresh_db, monkeypatch):
+    from service import admin_gateway
+    monkeypatch.setattr(admin_gateway, "SECRET", SECRET)
+    con = _con()
+    try:
+        _register_objects_collection(con, "reveal-api")
+        _open(con, "reveal-api", "2026.12.0")
+        _old_deposit(con, OLD_ACCOUNT, "reveal-api", "2026.12.0")
+    finally:
+        con.close()
+
+    assert _admin("POST", "dapper/migrations", "admin_read").status_code in (401, 403)  # writes need admin_write
+    created = _admin("POST", "dapper/migrations", "admin_write", {})
+    assert created.status_code == 202, created.text
+    mid = created.json()["migration_id"]
+    dmig.wait(mid, timeout=60)
+    run = _admin("GET", f"dapper/migrations/{mid}", "admin_read").json()
+    assert run["state"] == "planned" and run["plan"]["deposits"]["migrated"] == 1 and run["plan"]["scan"]
+
+    overview = _admin("GET", "dapper", "admin_read").json()
+    assert overview["versions"]["current"]["version"] == idn.DAPPER_VERSION
+    assert overview["runs"][0]["migration_id"] == mid
+
+    applied = _admin("POST", f"dapper/migrations/{mid}/apply", "admin_write", {"release_versions": {}})
+    assert applied.status_code == 202, applied.text
+    dmig.wait(mid, timeout=60)
+    run = _admin("GET", f"dapper/migrations/{mid}", "admin_read").json()
+    assert run["state"] == "applied" and run["apply"]["deposits"]["migrated"] == 1
+    # an applied run is not planned again, and says why
+    again = _admin("POST", f"dapper/migrations/{mid}/plan", "admin_write", {})
+    assert again.status_code == 409 and "start a new migration" in again.json()["detail"]
+    assert _admin("POST", "dapper/migrations/mig_000000000000000000000000/cancel", "admin_write", {}).status_code == 404
+    con = _con()
+    try:
+        events = [r["event"] for r in con.execute("SELECT event FROM admin_auth_events WHERE event LIKE 'dapper_%'")]
+    finally:
+        con.close()
+    assert {"dapper_migration_created", "dapper_migration_applied"} <= set(events)
+
+
+def test_after_applying_nothing_is_left_uncovered(fresh_db, monkeypatch):
+    _publish_pigean()
+    _serve_under_old_dapper(monkeypatch)
+    con = _con()
+    try:
+        _register_objects_collection(con, "reveal-scan")
+        _open(con, "reveal-scan", "2026.12.0")
+        _old_deposit(con, OLD_ACCOUNT, "reveal-scan", "2026.12.0")
+    finally:
+        con.close()
+    first = _plan(scan=True)
+    assert first["plan"]["scan"]["uncovered"] == {}
+    assert _apply(first)["state"] == "applied"
+    again = _plan(scan=True)["plan"]
+    assert again["scan"]["uncovered"] == {} and again["scan"]["replaced"] > 0
+    assert again["claims"]["migrated"] == 0 and again["deposits"]["migrated"] == 0
+
+
+def test_a_stalled_apply_resumes_from_its_cursor(fresh_db, monkeypatch):
+    _publish_pigean()
+    _serve_under_old_dapper(monkeypatch)
+    planned = _plan(scan=False)
+    mid = planned["migration_id"]
+
+    class Killed(BaseException):
+        """The process dies mid-apply: nothing after this point runs, not even the run's own error handling."""
+
+    def die(phase, detail):
+        if phase == "deposits":
+            raise Killed()
+    with pytest.raises(Killed):
+        _apply(planned, progress=die)
+    con = _con()
+    try:
+        with con:  # as the row looks once its heartbeat is old
+            con.execute("UPDATE dapper_migrations SET state = 'applying', heartbeat_at = '2026-01-01 00:00:00' "
+                        "WHERE migration_id = ?", (mid,))
+        run = dmig.get(con, mid)
+    finally:
+        con.close()
+    assert run["stalled"] and run["apply"] is None and run["progress"]["mode"] == "apply"
+    seen = []
+    resumed = _apply(planned, progress=lambda phase, detail: seen.append(phase))
+    assert resumed["state"] == "applied", resumed["error"]
+    assert "claims" not in seen  # the cursor says the claims were done

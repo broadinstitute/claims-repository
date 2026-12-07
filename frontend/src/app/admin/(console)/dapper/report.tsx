@@ -138,7 +138,8 @@ export function Report({ report, phase, previous = false }: { report: MigrationR
 
     {report.scan && <Panel title="Scan" description="Every stored object minted under the current DAPPER, to find id changes the phases above do not cover." padded>
       <div className="space-y-3">
-        <Counts items={[["stored objects", report.scan.objects], ["covered above", report.scan.covered], ["keep their ids", report.scan.same],
+        <Counts items={[["stored objects", report.scan.objects], ["covered above", report.scan.covered], ["replaced earlier", report.scan.replaced ?? 0],
+          ["release records to publish again", report.scan.republish ?? 0], ["keep their ids", report.scan.same],
           ["not DAPPER-ID-1", report.scan.other_profile], ["uncovered", Object.values(report.scan.uncovered).reduce((a, b) => a + b, 0)]]} />
         <Line label="Uncovered" value={byKey(report.scan.uncovered)} />
         <Line label="Cannot be minted" value={byKey(report.scan.invalid)} />
