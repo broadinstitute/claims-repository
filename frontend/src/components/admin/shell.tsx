@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Activity, Boxes, Database, FileText, KeyRound, Library, LayoutDashboard, PackagePlus, ScrollText, Terminal } from "lucide-react";
+import { Activity, Boxes, Database, FileText, GitCompareArrows, KeyRound, Library, LayoutDashboard, PackagePlus, ScrollText, Terminal } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +16,7 @@ const NAV = [
   { href: "/admin/objects", label: "Objects", icon: Boxes },
   { href: "/admin/keys", label: "Keys", icon: KeyRound },
   { href: "/device", label: "CLI sign-in", icon: Terminal },
+  { href: "/admin/dapper", label: "DAPPER versions", icon: GitCompareArrows },
   { href: "/admin/tables", label: "Tables", icon: Database },
   { href: "/admin/activity", label: "Activity", icon: Activity },
 ];

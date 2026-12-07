@@ -53,6 +53,7 @@ from starlette.concurrency import run_in_threadpool
 from . import admin_gateway as gateway
 from . import api_keys
 from . import device_login
+from . import dapper_migration as dmig
 from . import db
 from . import prefixes as pfx
 from . import telemetry
@@ -138,7 +139,8 @@ UNCOLLECTED = "NOT EXISTS (SELECT 1 FROM result_claims x WHERE x.claim_id = c.cl
 def _release_claims(con, release_id) -> dict:
     """Claims of the release served so far (each recorded in result_claims when first served)."""
     r = con.execute("SELECT COUNT(*) AS n FROM result_claims rc JOIN release_mint_contexts rm "
-                    "ON rm.activity_id = rc.activity_id AND rm.release_id = ?", (release_id,)).fetchone()
+                    f"ON rm.activity_id = rc.activity_id AND rm.release_id = ? WHERE {cserve._NOT_SUPERSEDED}",
+                    (release_id,)).fetchone()
     return {"minted": int(r["n"])}
 
 
@@ -209,8 +211,6 @@ def _overview(con) -> dict:
     }
     timeline = [{"date": (since + timedelta(days=i)).isoformat(),
                  "minted": per_day.get((since + timedelta(days=i)).isoformat(), 0)} for i in range(30)]
-    release = con.execute("SELECT * FROM kpn_trait_release WHERE release_key = 'current'").fetchone()
-    trait_count = con.execute("SELECT COUNT(*) AS n FROM kpn_traits").fetchone()["n"]
     # Collection membership (docs/prefixes.md): objects several collections hold (allowed, tracked), and objects
     # deposited before every deposit named a collection that no collection holds yet.
     several = con.execute(f"SELECT COUNT(*) AS n FROM ({pfx.several_collections_sql()}) s").fetchone()["n"]
@@ -231,12 +231,6 @@ def _overview(con) -> dict:
         "objectsInSeveralCollections": int(several),
         "objectsUncollected": int(uncollected_objects),
         "mintTimeline": timeline,
-        "traitRegistry": None if release is None else {
-            "version": release["version"], "commit": release["commit_sha"],
-            "published": not (release["source_url"] or "").startswith("unpublished:"),
-            "traits": int(release["trait_count"]), "mappings": int(release["mapping_count"]),
-            "loadedAt": _ts(release["loaded_at"]), "rows": int(trait_count),
-        },
         "api": {"startedAt": tele["startedAt"], "uptimeSeconds": tele["uptimeSeconds"],
                 "requests": sum(r["count"] for r in tele["routes"]),
                 "errors5xx": sum(r["errors5xx"] for r in tele["routes"]),
@@ -306,7 +300,8 @@ def _collection(con, key, release) -> dict:
             counts[r["dataset_id"]][r["kind"]] = int(r["n"])
     ds_claims = {r["dataset_id"]: {"minted": int(r["n"])} for r in con.execute(
         "SELECT rc.dataset_id, COUNT(*) AS n FROM result_claims rc JOIN release_mint_contexts rm "
-        "ON rm.activity_id = rc.activity_id AND rm.release_id = ? GROUP BY rc.dataset_id", (rid,)).fetchall()}
+        f"ON rm.activity_id = rc.activity_id AND rm.release_id = ? WHERE {cserve._NOT_SUPERSEDED} "
+        "GROUP BY rc.dataset_id", (rid,)).fetchall()}
     datasets = [{"id": d, "dimensions": dims[d], "files": files[d], "counts": counts[d],
                  "claims": ds_claims.get(d, {"minted": 0})} for d in ids]
 
@@ -321,7 +316,7 @@ def _collection(con, key, release) -> dict:
             "COALESCE(SUM(o.times_seen), 0) AS assertions FROM result_claims rc JOIN release_mint_contexts rm "
             "ON rm.activity_id = rc.activity_id AND rm.release_id = ? JOIN mint_contexts mc "
             "ON mc.activity_id = rc.activity_id LEFT JOIN dapper_objects o ON o.id = rc.claim_id "
-            "GROUP BY mc.template_file_id, rc.claim_key", (rid,)).fetchall():
+            f"WHERE {cserve._NOT_SUPERSEDED} GROUP BY mc.template_file_id, rc.claim_key", (rid,)).fetchall():
         by_key[(r["tf"], r["claim_key"])] = {"minted": int(r["minted"]), "assertions": int(r["assertions"])}
     templates = []
     for t in record["templates"]:
@@ -527,7 +522,7 @@ def _claim_detail(con, claim_id) -> dict | None:
     ).fetchone()
     if stored is not None and stored["class_name"] != "Claim":
         return None
-    rc = con.execute("SELECT * FROM result_claims WHERE claim_id = ?", (claim_id,)).fetchone()
+    rc = cserve.served_claim(con, claim_id)  # None for an id a DAPPER migration replaced: it is not re-rendered
     if stored is None and rc is None:
         return None
     verification = {"collectionBacked": rc is not None, "renders": None, "storedMatches": None, "error": None}
@@ -571,6 +566,7 @@ def _claim_detail(con, claim_id) -> dict | None:
         "triple": core._triple_of(proposition) if proposition else None,
         "statement": claim.get("statement"),
         "verification": verification,
+        "supersededBy": dmig.resolve(con, claim_id),  # a DAPPER migration replaced this id (docs/dapper-version-migration.md)
         "claim": claim or None,
         "proposition": proposition,
         "scores": [score_docs.get(s) or {"id": s, "missing": True} for s in score_ids],
@@ -796,6 +792,8 @@ def _admin_depositor(d: dict) -> dict:
     token id."""
     if d.get("kind") == "login":
         return {"kind": "login", "keyId": None, "name": d["email"], "email": d["email"], "tokenId": d["token_id"]}
+    if d.get("kind") == "migration":
+        return {"kind": "migration", "keyId": None, "name": d["name"]}
     return {"keyId": d["key_id"], "name": d["name"]}
 
 
@@ -1472,3 +1470,102 @@ async def registration_job(job_id: str, _: dict = Depends(gateway.require_admin)
     if found is None:
         raise HTTPException(status_code=404, detail="No such job (jobs are kept in memory and lost on restart).")
     return _json(found)
+
+
+# --- DAPPER versions and migrations (service/dapper_migration.py, docs/dapper-version-migration.md) ---------------
+# Reading is admin_read; planning, applying and cancelling are admin_write and audited in admin_auth_events. A run
+# executes in a background thread of this process and records its progress on its row, so the console polls it.
+
+class MigrationApply(BaseModel):
+    release_versions: dict[str, str] = Field(default_factory=dict)
+
+
+def _migration_event(con, event: str, email: str, detail: str) -> None:
+    with con:
+        con.execute("INSERT INTO admin_auth_events (at, event, email, detail) VALUES (?, ?, ?, ?)",
+                    (datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S"), event, email, detail[:255]))
+
+
+def _migration_call(fn, event: str | None = None, email: str | None = None, detail: str = ""):
+    con = db.connect()
+    try:
+        out = fn(con)
+        if event:
+            _migration_event(con, event, email, detail or (out or {}).get("migration_id", ""))
+        return out
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc))
+    except dmig.MigrationError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    finally:
+        con.close()
+
+
+@router.get("/dapper")
+async def dapper_overview(_: dict = Depends(gateway.require_admin)):
+    """The vendored DAPPER versions and converter chains, objects by recorded version, each collection's migration
+    outcomes, and the recent runs."""
+    return _json(await _read(dmig.overview))
+
+
+@router.post("/dapper/migrations")
+async def dapper_migration_plan(admin: dict = Depends(gateway.require_admin_write)):
+    """Start a migration to the vendored DAPPER and plan it (a dry run). Poll GET /dapper/migrations/{id}."""
+    def run():
+        created = _migration_call(lambda con: dmig.create(con, admin["email"]), "dapper_migration_created",
+                                  admin["email"])
+        try:
+            return dmig.start(created["migration_id"], "plan")
+        except dmig.MigrationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+    return _json(await run_in_threadpool(run), status=202)
+
+
+@router.get("/dapper/migrations/{migration_id}")
+async def dapper_migration(migration_id: str, _: dict = Depends(gateway.require_admin)):
+    run = await _read(dmig.get, migration_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail=f"no migration {migration_id}")
+    return _json(run)
+
+
+@router.post("/dapper/migrations/{migration_id}/plan")
+async def dapper_migration_replan(migration_id: str, admin: dict = Depends(gateway.require_admin_write)):
+    """Plan a run again (before it is applied), e.g. after the store changed."""
+    def run():
+        try:
+            out = dmig.start(migration_id, "plan")
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except dmig.MigrationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        _migration_call(lambda con: None, "dapper_migration_planned", admin["email"], migration_id)
+        return out
+    return _json(await run_in_threadpool(run), status=202)
+
+
+@router.post("/dapper/migrations/{migration_id}/apply")
+async def dapper_migration_apply(migration_id: str, body: MigrationApply,
+                                 admin: dict = Depends(gateway.require_admin_write)):
+    """Apply a planned run, or resume one that stopped. `release_versions` names the successor release of each object
+    collection the plan lists with outcome `successor`."""
+    def run():
+        try:
+            out = dmig.start(migration_id, "apply", release_versions=body.release_versions)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except dmig.MigrationError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        _migration_call(lambda con: None, "dapper_migration_applied", admin["email"],
+                        f"{migration_id} {json.dumps(body.release_versions, sort_keys=True)}")
+        return out
+    return _json(await run_in_threadpool(run), status=202)
+
+
+@router.post("/dapper/migrations/{migration_id}/cancel")
+async def dapper_migration_cancel(migration_id: str, admin: dict = Depends(gateway.require_admin_write)):
+    """Ask a planning or applying run to stop after its current batch. An applying run can be resumed later."""
+    def run():
+        return _migration_call(lambda con: dmig.request_cancel(con, migration_id), "dapper_migration_cancelled",
+                               admin["email"], migration_id)
+    return _json(await run_in_threadpool(run))

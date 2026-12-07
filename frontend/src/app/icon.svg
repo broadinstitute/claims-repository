@@ -1,13 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 533 533" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460" fill="none">
   <style>.m{color:#1a1a1a}@media (prefers-color-scheme: dark){.m{color:#e8e8e6}}</style>
-  <g class="m">
-    <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M69.5 483V88.9Q69.5 72.9 85 70.6L338 38H446Q463.5 38 463.5 55.5V483" stroke-width="39"/>
-      <path d="M343.5 38V483" stroke-width="25" stroke-linecap="butt"/>
-      <path d="M352 150A72 37 0 0 1 424 187A72 37 0 0 1 352 224M424 254A72 37 0 0 1 352 291M424 321A72 37 0 0 1 352 358M424 387A72 37 0 0 1 352 424M424 187V387" stroke-width="21"/>
-      <path d="M24 495H509" stroke-width="38"/>
-    </g>
-    <path d="M69.5 448.8L343.5 479.4V495H69.5z" fill="currentColor"/>
-    <circle cx="284.5" cy="268.5" r="22.5" fill="currentColor"/>
+  <g class="m" stroke="currentColor">
+    <path d="M51 47L257 15.5V443.5L51 420z" stroke-width="24" stroke-linejoin="round"/>
+    <path d="M257 15.5H409.5V443.5H257" stroke-width="24" stroke-linejoin="round"/>
+    <path d="M266 106.5A93.5 43.5 0 0 1 386.5 148A93.5 43.5 0 0 1 266 189.5M386.5 215A93.5 43.5 0 0 1 266 256.5M386.5 282A93.5 43.5 0 0 1 266 323.5M386.5 349A93.5 43.5 0 0 1 266 390.5M386.5 148V349" stroke-width="30"/>
+    <path d="M257 10V449" stroke-width="30"/>
+    <circle cx="209.5" cy="231" r="28" fill="currentColor" stroke="none"/>
   </g>
 </svg>

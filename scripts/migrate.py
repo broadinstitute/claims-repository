@@ -70,7 +70,8 @@ REQUIRED_COLUMNS = {
     # 007_deposit_keys.sql
     "api_keys": {"key_id", "name", "key_sha256", "created_at", "created_by", "revoked_at", "revoked_by"},
     "deposits": {"deposit_id", "key_id", "received_at", "object_count", "collection_key", "release_version",
-                 "publisher_token_id", "publisher_email"},  # 012
+                 "publisher_token_id", "publisher_email", "dapper_version", "migration_id",
+                 "migrated_from"},  # 012, 016
     # 008_object_collections.sql
     "api_key_grants": {"key_id", "collection_key", "granted_at"},
     "object_collections": {"collection_key", "definition"},
@@ -97,6 +98,14 @@ REQUIRED_COLUMNS = {
     # 015_stars_and_activity.sql
     "collection_stars": {"collection_key", "email", "starred_at"},
     "collection_activity_daily": {"collection_key", "day", "query_runs", "new_stars"},
+    # 016_dapper_migrations.sql
+    "dapper_migrations": {"migration_id", "to_version", "state", "phase", "progress", "scope", "release_versions",
+                          "plan_report", "apply_report", "created_by", "created_at", "heartbeat_at",
+                          "cancel_requested", "error"},
+    "object_id_aliases": {"old_id", "new_id", "from_version", "to_version", "reason", "migration_id", "created_at"},
+    "object_versions": {"object_id", "dapper_version", "source", "recorded_at"},
+    "collection_dapper_versions": {"collection_key", "version", "dapper_version", "outcome", "successor_version",
+                                   "migration_id", "detail", "recorded_at"},
     # 010_device_login.sql
     "device_codes": {"device_code_sha256", "user_code", "status", "client", "host", "ip", "requested_at", "expires_at",
                      "last_polled_at", "decided_by", "decided_at", "token_id"},
@@ -139,6 +148,11 @@ REQUIRED_PRIMARY_KEYS = {
     # 015_stars_and_activity.sql
     "collection_stars": ["collection_key", "email"],
     "collection_activity_daily": ["collection_key", "day"],
+    # 016_dapper_migrations.sql
+    "dapper_migrations": ["migration_id"],
+    "object_id_aliases": ["old_id", "to_version"],
+    "object_versions": ["object_id"],
+    "collection_dapper_versions": ["collection_key", "version", "dapper_version"],
 }
 
 

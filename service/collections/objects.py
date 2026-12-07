@@ -154,6 +154,8 @@ def _state(row) -> dict:
 def _granted(con, depositor: dict, key: str) -> None:
     from .. import api_keys
 
+    if api_keys.is_migration(depositor):
+        return  # a DAPPER migration run (service/dapper_migration.py), started by an admin
     if api_keys.is_login(depositor):
         if not api_keys.still_valid(con, depositor):
             # re-checked inside the open/close transaction, as a deposit re-checks it (api_keys.still_valid)
@@ -555,12 +557,32 @@ def describe_unreleased(con, key: str, release: str | None = None) -> dict | Non
     }
 
 
+# A closed release never changes, so the value counts of its fields are kept for the life of the process: the query
+# catalog lists them for every parameter of every query, and on a collection of ~100k objects counting them took
+# about 20 s a request. An open release is counted every time.
+_FIELD_COUNTS: dict[tuple[str, str, str, str], list[dict]] = {}
+_FIELD_COUNTS_MAX = 256
+
+
+def _field_counts(con, key: str, rel, field: str) -> list[dict]:
+    cache_key = (key, rel["version"], str(rel["release_id"]), field) if rel["release_id"] else None
+    if cache_key in _FIELD_COUNTS:
+        return _FIELD_COUNTS[cache_key]
+    rows = [{"value": r["value"], "n": r["n"]} for r in con.execute(
+        "SELECT value, COUNT(*) AS n FROM release_object_fields WHERE collection_key = ? AND version = ? AND field = ? "
+        "GROUP BY value ORDER BY value", (key, rel["version"], field))]
+    if cache_key is not None:
+        if len(_FIELD_COUNTS) >= _FIELD_COUNTS_MAX:
+            _FIELD_COUNTS.pop(next(iter(_FIELD_COUNTS)))
+        _FIELD_COUNTS[cache_key] = rows
+    return rows
+
+
 def field_values(con, key: str, rel, record: dict, field: str, search: str | None, first: int | None,
                  max_values: int) -> dict:
     if field not in {f for k in (record["manifest"].get("object_kinds") or {}).values() for f in k["fields"]}:
         raise CollectionNotFound(f"collection {key!r} has no field {field!r}")
-    rows = con.execute("SELECT value, COUNT(*) AS n FROM release_object_fields WHERE collection_key = ? AND "
-                       "version = ? AND field = ? GROUP BY value ORDER BY value", (key, rel["version"], field)).fetchall()
+    rows = _field_counts(con, key, rel, field)
     aliases: dict[str, set] = {}
     for k, target in (record.get("mappings") or {}).get(field, {}).items():
         aliases.setdefault(target[0], set()).add(k)

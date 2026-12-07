@@ -19,7 +19,7 @@ export async function adminGet<T>(path: string, params?: Params): Promise<T> {
   return body as T;
 }
 
-/** A write through the proxy (registration and deposit keys only). Same 401 redirect and errors as adminGet. */
+/** A write through the proxy (the paths policy.ts lists as writable). Same 401 redirect and errors as adminGet. */
 export async function adminPost<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`/api/admin/${path}`, {
     method: "POST", cache: "no-store",
@@ -43,7 +43,6 @@ export type CollectionSummary = {
   claims: { minted: number }; updatedAt: string | null;
 };
 
-export type TraitRegistry = { version: string; commit: string | null; published: boolean; traits: number; mappings: number; loadedAt: string | null; rows: number };
 
 export type Overview = {
   asOf: string;
@@ -52,7 +51,6 @@ export type Overview = {
   collections: CollectionSummary[];
   objectsByClass: { className: string; count: number }[];
   mintTimeline: { date: string; minted: number }[];
-  traitRegistry: TraitRegistry | null;
   api: { startedAt: string; uptimeSeconds: number; requests: number; errors5xx: number; graphql: { requests: number; ok: number; failed: number; minted: number; reasserted: number } };
   registration: { enabled: boolean; roots: string[] };
 };
@@ -268,3 +266,75 @@ export type DeviceDecision = DeviceRequest & { status: "approved" | "denied" };
 export type CliSession = { tokenId: string; email: string; host: string | null; createdAt: string; expiresAt: string;
   lastUsedAt: string | null; revokedAt: string | null; revokedBy: string | null; state: "active" | "expired" | "revoked" };
 export type CliSessionList = { asOf: string; tokens: CliSession[] };
+
+// DAPPER versions and migrations (GET dapper, dapper/migrations/{id}). These come back snake_case, as
+// service/dapper_migration.py builds them. Run timestamps are ISO 8601 with Z.
+
+export type DapperVersionRef = { version: string; commit: string | null };
+export type DapperVersions = {
+  current: DapperVersionRef; archived: DapperVersionRef[];
+  /** For each archived version, the releases DAPPER's converter steps through to reach the current one. */
+  chains: Record<string, string[]>; problems: string[];
+};
+export type MigrationState = "new" | "planning" | "planned" | "applying" | "applied" | "failed" | "cancelled";
+export type MigrationTotals = {
+  claims_migrated: number; claims_drift: number; claims_render_error: number; deposits_migrated: number;
+  deposits_refused: number; ids_replaced: number; blocked_collections: number; successor_releases: number;
+  uncovered: number | null;
+};
+export type ClaimCounts = { same: number; migrated: number; already: number; drift: number; render_error: number; skipped_blocked: number };
+export type MigrationReport = {
+  mode: "plan" | "apply"; migration_id: string; to_version: string; versions: DapperVersions;
+  releases: { collection: string; version: string; kind: "results"; dapper_profile: string | null;
+    outcome: "checked" | "republish" | "blocked"; problems: string[] }[];
+  claims: ClaimCounts & {
+    total: number;
+    by_collection: Record<string, ClaimCounts & { from_versions: Record<string, number> }>;
+    objects_replaced: Record<string, number>;
+    samples: Record<string, Record<string, unknown>[]>;
+  };
+  deposits: {
+    total: number; same: number; migrated: number; cascade: number; already: number; refused: number; skipped_blocked: number;
+    from_versions: Record<string, number>; by_collection: Record<string, Record<string, number>>; objects_replaced: Record<string, number>;
+    refusals: { deposit_id: string; collection: string | null; problems: string[] }[];
+    notes: { deposit_id: string; collection: string | null; note: string }[]; notes_total: number;
+  };
+  object_releases: {
+    collection: string; kind: "objects"; current: string | null; open_releases: string[];
+    /** Planned only; null in an apply report. */
+    open_members_replaced?: number | null;
+    outcome: "unchanged" | "successor" | "blocked" | "no_closed_release";
+    members?: number; members_replaced?: number; successor_version?: string | null; needs_version?: boolean; reason?: string;
+  }[];
+  scan: null | { objects: number; same: number; covered: number; replaced?: number; republish?: number; other_profile: number; uncovered: Record<string, number>; invalid: Record<string, number>; samples: string[] };
+  aliases_written: number;
+  blocked_collections: { collection: string; reason: string }[];
+  // Set when the run finishes; a report saved by a run that failed or was cancelled stops before these.
+  warnings?: string[]; blockers?: string[]; ready?: boolean; totals?: MigrationTotals;
+  /** Object collections that need a successor release version at apply time (not a blocker). */
+  needs_release_versions?: string[];
+};
+type MigrationRunBase = {
+  migration_id: string; to_version: string; to_commit: string | null; state: MigrationState;
+  /** False when this build vendors a different DAPPER than the run migrates to: it can no longer be planned or applied. */
+  targets_vendored: boolean;
+  /** Planning or applying, but no heartbeat for a few minutes: its process stopped (a redeploy, a crash). */
+  stalled: boolean; phase: string | null;
+  /** Where an apply resumes from (the run's cursor) and, while running, `counts` for the current phase (keys vary). */
+  progress: Record<string, unknown> & { counts?: Record<string, unknown> };
+  release_versions: Record<string, string>; created_by: string | null; created_at: string; started_at: string | null;
+  finished_at: string | null; heartbeat_at: string | null; cancel_requested: boolean; error: string | null;
+};
+export type MigrationRun = MigrationRunBase & { plan: MigrationReport | null; apply: MigrationReport | null };
+/** A report's headline numbers, as the run list carries them. */
+export type MigrationReportSummary = { mode: "plan" | "apply"; ready: boolean | null; blockers: string[] | null; totals: MigrationTotals | null };
+export type MigrationRunSummary = MigrationRunBase & { plan: MigrationReportSummary | null; apply: MigrationReportSummary | null };
+export type DapperOverview = {
+  versions: DapperVersions;
+  objects_by_version: Record<string, number>;
+  aliases: number;
+  deposits_by_version: Record<string, number>;
+  collections: { collection_key: string; version: string; dapper_version: string; outcome: string; successor_version: string | null;
+    migration_id: string; detail: string | null; recorded_at: string }[];
+  runs: MigrationRunSummary[];
+};

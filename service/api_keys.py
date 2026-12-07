@@ -171,6 +171,11 @@ def is_login(actor: dict) -> bool:
     return actor.get("kind") == "login"
 
 
+def is_migration(actor: dict) -> bool:
+    """A DAPPER migration run writing on the store's behalf: never a credential a request can present."""
+    return actor.get("kind") == "migration"
+
+
 def require_writer(request: Request) -> dict:
     """FastAPI dependency for the routes that write into an object collection (open, deposit, close): a deposit key
     (`X-API-Key`) or an `odore login` token (`Authorization: Bearer clp_...`). A bearer token that is malformed,
@@ -246,6 +251,13 @@ def writer_columns(actor: dict) -> tuple[str | None, str | None, str | None]:
         if not (isinstance(token_id, str) and token_id and isinstance(email, str) and email) or actor.get("key_id"):
             raise ValueError("a login writes with its token id and email, and no key id")
         return None, token_id, email
+    if is_migration(actor):
+        # A DAPPER migration run (service/dapper_migration.py) writes with neither: the deposits it records carry
+        # its migration_id instead, and its releases are recorded in collection_dapper_versions.
+        if not (isinstance(actor.get("migration_id"), str) and actor["migration_id"]) or actor.get("key_id") \
+                or actor.get("token_id"):
+            raise ValueError("a migration writes with its migration id, and no key id or token id")
+        return None, None, None
     key_id = actor.get("key_id")
     if actor.get("kind", "key") != "key" or not (isinstance(key_id, str) and key_id) or actor.get("token_id"):
         raise ValueError("a write is recorded under a key id or a login's token id")
@@ -264,10 +276,12 @@ def record_deposit(con, depositor: dict, deposited: list[dict], edges=(), collec
         # `differs`: the object existed and this deposit's copy differed in slots identity ignores. The stored
         # document was kept; the record shows that this depositor held a different one.
         objects.setdefault(item["id"], "differs" if item.get("stored_differs") else item["status"])
+    from .collections.identity import DAPPER_VERSION
+
     con.execute(
         f"INSERT INTO deposits (deposit_id, key_id, publisher_token_id, publisher_email, received_at, object_count, "
-        f"collection_key, release_version) VALUES (?, ?, ?, ?, {con.dialect.now}, ?, ?, ?)",
-        (deposit_id, key_id, token_id, email, len(objects), collection, release),
+        f"collection_key, release_version, dapper_version) VALUES (?, ?, ?, ?, {con.dialect.now}, ?, ?, ?, ?)",
+        (deposit_id, key_id, token_id, email, len(objects), collection, release, DAPPER_VERSION),
     )
     con.executemany(
         "INSERT INTO deposit_objects (deposit_id, object_id, status) VALUES (?, ?, ?)",
@@ -285,7 +299,10 @@ def record_deposit(con, depositor: dict, deposited: list[dict], edges=(), collec
 
 def depositor_of(row, admin: bool = False) -> dict:
     """Who made a deposit, from its row: a key {key_id, name}; a login {kind: login, name: "odore login"}, with its
-    email and token id only for the admin console."""
+    email and token id only for the admin console; a DAPPER migration {kind: migration}."""
+    if row["key_id"] is None and row["publisher_token_id"] is None:
+        # Written by a DAPPER migration run (deposits.migration_id), which re-deposits converted documents.
+        return {"kind": "migration", "name": "DAPPER migration"}
     if row["key_id"] is None:
         out = {"kind": "login", "name": LOGIN_NAME}
         if admin:

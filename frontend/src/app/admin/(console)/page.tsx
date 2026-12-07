@@ -52,15 +52,6 @@ export default function OverviewPage() {
               empty="No collections are registered yet." />
           </Panel>
         </div>
-        <Panel title="KPN trait registry" description="Shared by every collection that resolves a trait dimension." padded>
-          {d.traitRegistry ? <KeyValues rows={[
-            ["Release", <span key="r" className="inline-flex items-center gap-2">{d.traitRegistry.version}{d.traitRegistry.published ? <Status tone="good">published</Status> : <Status tone="warn">unpublished</Status>}</span>],
-            ["Commit", d.traitRegistry.commit ? <span className="font-mono text-xs">{d.traitRegistry.commit.slice(0, 12)}</span> : "—"],
-            ["Traits", number(d.traitRegistry.traits)],
-            ["Mappings", number(d.traitRegistry.mappings)],
-            ["Loaded", <When key="l" value={d.traitRegistry.loadedAt} />],
-          ]} /> : <p className="text-sm text-muted-foreground">No trait registry is loaded.</p>}
-        </Panel>
       </div>
       <div className="grid gap-4 xl:grid-cols-3">
         <div className="xl:col-span-2">
