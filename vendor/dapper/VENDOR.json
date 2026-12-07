@@ -1,7 +1,7 @@
 {
   "repository": "broadinstitute/dapper",
   "ref": "0.3.1",
-  "commit": "af6081299b8d94e718b45c8155332ec05be3cfcc",
+  "commit": "26d4fb405973819bb64f52cecd7a312f69c03892",
   "files": {
     "schema/biology.yaml": "31017d8dfa8f9d0ed74ecb4a7376bbf388f627d60e27fd8360a58d444757e28f",
     "schema/cell_programs.yaml": "df3434f5aca3dc5e25161855772d931955bdb7d8bea830fabb3ed3fcfe0e30f0",
