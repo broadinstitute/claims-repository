@@ -280,8 +280,9 @@ def get(con, migration_id: str) -> dict | None:
 
 
 def runs(con, limit: int = 20) -> list[dict]:
-    rows = con.execute("SELECT * FROM dapper_migrations ORDER BY created_at DESC, migration_id DESC LIMIT ?",
-                       (limit,)).fetchall()
+    ids = [r["migration_id"] for r in con.execute(
+        "SELECT migration_id FROM dapper_migrations ORDER BY created_at DESC, migration_id DESC LIMIT ?", (limit,))]
+    rows = [con.execute("SELECT * FROM dapper_migrations WHERE migration_id = ?", (i,)).fetchone() for i in ids]
     out = []
     for r in rows:
         d = describe(r)
@@ -508,8 +509,13 @@ class _Run:
         object_keys = {r["collection_key"] for r in con.execute("SELECT collection_key FROM object_collections")}
         self.release_of_activity: dict[str, list[tuple[str, str]]] = defaultdict(list)
         self.blocked_activities: set[str] = set()
-        for r in con.execute("SELECT r.collection_key, r.version, r.release_id, r.document, r.manifest FROM "
-                             "collection_releases r ORDER BY r.collection_key, r.version").fetchall():
+        # Sort the keys, then read each release's document and manifest on its own: MySQL runs out of sort memory
+        # when it sorts rows that carry them (error 1038).
+        order = [r["release_id"] for r in con.execute(
+            "SELECT release_id FROM collection_releases ORDER BY collection_key, version").fetchall()]
+        for release_id in order:
+            r = con.execute("SELECT r.collection_key, r.version, r.release_id, r.document, r.manifest FROM "
+                            "collection_releases r WHERE r.release_id = ?", (release_id,)).fetchone()
             key = r["collection_key"]
             if key in object_keys:
                 continue
@@ -746,9 +752,9 @@ class _Run:
         con, section = self.con, self.report["deposits"]
         section["total"] += 1
         stats = self._deposit_stats(d["collection_key"])
-        nodes = [(r["id"], r["class_name"], r["identity_profile"], json.loads(r["payload"])) for r in con.execute(
+        nodes = sorted(((r["id"], r["class_name"], r["identity_profile"], json.loads(r["payload"])) for r in con.execute(
             "SELECT o.id, o.class_name, o.identity_profile, o.payload FROM deposit_objects x JOIN dapper_objects o "
-            "ON o.id = x.object_id WHERE x.deposit_id = ? ORDER BY o.id", (d["deposit_id"],))]
+            "ON o.id = x.object_id WHERE x.deposit_id = ?", (d["deposit_id"],))), key=lambda n: n[0])  # sorted here, not by MySQL
         edges = [(r["class_name"], json.loads(r["payload"])) for r in con.execute(
             "SELECT class_name, payload FROM deposit_edges WHERE deposit_id = ? ORDER BY seq", (d["deposit_id"],))]
         if not nodes:
