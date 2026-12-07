@@ -1,9 +1,9 @@
-"""Scaffolding a collection: `claims collection init` (a draft manifest,
+"""Scaffolding a collection: `odore collection init` (a draft manifest,
 source.yaml, templates, a query and a GUIDE.md from sample files) and
-`claims templates generate` (default claim templates from a manifest).
+`odore templates generate` (default claim templates from a manifest).
 
 Everything written here is a draft for a person to finish. Values the files
-cannot tell us are marked TODO, and `claims collection validate` lists every
+cannot tell us are marked TODO, and `odore collection validate` lists every
 TODO left.
 """
 from __future__ import annotations

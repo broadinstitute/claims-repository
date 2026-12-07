@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from claims_cli import vocab
+from odore_cli import vocab
 from service import db as service_db
 from service.collections import serve as cserve
 from service.collections.manifest import ManifestError, load_collection

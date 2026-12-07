@@ -52,7 +52,7 @@ def _exec(sql, params=()):
 
 def _start(host="pigean-runner", ip=None):
     headers = {"X-Forwarded-For": ip} if ip else {}
-    r = client.post("/v1/auth/device", json={"client": "claims-cli/test", "host": host}, headers=headers)
+    r = client.post("/v1/auth/device", json={"client": "odore-cli/test", "host": host}, headers=headers)
     assert r.status_code == 200, r.text
     return r.json()
 
@@ -94,7 +94,7 @@ def test_a_sign_in_waits_for_approval_then_issues_one_token():
     # The console sees the request, then approves it as the assertion's email.
     seen = client.get(f"/v1/admin/api/device/{code.lower()}", headers=_assertion("device_approve"))
     assert seen.status_code == 200, seen.text
-    assert seen.json()["host"] == "pigean-runner" and seen.json()["client"] == "claims-cli/test"
+    assert seen.json()["host"] == "pigean-runner" and seen.json()["client"] == "odore-cli/test"
     approved = client.post(f"/v1/admin/api/device/{code.replace('-', '')}/approve", headers=_assertion("device_approve"))
     assert approved.status_code == 200 and approved.json()["status"] == "approved"
 

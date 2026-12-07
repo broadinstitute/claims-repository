@@ -9,12 +9,13 @@ public; the key and its hash never leave this module.
 
 Keys are issued, listed and revoked here (scripts/api_key.py is the CLI).
 
-A `claims login` (a publisher token, service/device_login.py) may write too:
+An `odore login` (a publisher token, service/device_login.py) may write too, into the collections its
+organizations hold (service/orgs.py):
 `require_writer` accepts either credential and returns one actor dict,
 {"kind": "key", "key_id", "name"} or {"kind": "login", "name", "email",
 "token_id"}. A login deposit is recorded under its token id and email
 (deposits.publisher_token_id, publisher_email; schema 012), never a key id.
-Publicly it is attributed to "claims login" only; the email and token id are
+Publicly it is attributed to "odore login" only; the email and token id are
 shown in the admin console.
 """
 from __future__ import annotations
@@ -107,10 +108,12 @@ def grants(con, key_id: str) -> list[str]:
 def has_grant(con, depositor: dict, collection: str) -> bool:
     """Whether the key may write into the collection. Read inside the write's transaction as a locking read, like
     still_valid: a grant withdrawn before this point stops the write; one withdrawn after it waits for the write.
-    A login has no per-collection grants: any approved login may write any collection, as it may publish one
-    (docs/cli-login.md)."""
+    A login has no per-collection grants: it may write into a collection of an organization its email belongs to,
+    or, as one of the API's admins, into a legacy collection (service/orgs.py, docs/organizations.md)."""
     if is_login(depositor):
-        return True
+        from . import orgs
+
+        return orgs.login_refusal(con, depositor["email"], collection) is None
     return con.execute(f"SELECT 1 FROM api_key_grants WHERE key_id = ? AND collection_key = ?{con.dialect.lock_share}",
                        (depositor["key_id"], collection)).fetchone() is not None
 
@@ -160,7 +163,7 @@ def require_depositor(request: Request) -> dict:
     return depositor
 
 
-LOGIN_NAME = "claims login"  # the public name of every login's deposits
+LOGIN_NAME = "odore login"  # the public name of every login's deposits
 BOTH_CREDENTIALS = "Send either X-API-Key or Authorization: Bearer, not both."
 
 
@@ -170,7 +173,7 @@ def is_login(actor: dict) -> bool:
 
 def require_writer(request: Request) -> dict:
     """FastAPI dependency for the routes that write into an object collection (open, deposit, close): a deposit key
-    (`X-API-Key`) or a `claims login` token (`Authorization: Bearer clp_...`). A bearer token that is malformed,
+    (`X-API-Key`) or an `odore login` token (`Authorization: Bearer clp_...`). A bearer token that is malformed,
     unknown, revoked or expired is 401, never treated as no credential. Runs before the body is read."""
     from . import device_login
 
@@ -281,7 +284,7 @@ def record_deposit(con, depositor: dict, deposited: list[dict], edges=(), collec
 
 
 def depositor_of(row, admin: bool = False) -> dict:
-    """Who made a deposit, from its row: a key {key_id, name}; a login {kind: login, name: "claims login"}, with its
+    """Who made a deposit, from its row: a key {key_id, name}; a login {kind: login, name: "odore login"}, with its
     email and token id only for the admin console."""
     if row["key_id"] is None:
         out = {"kind": "login", "name": LOGIN_NAME}

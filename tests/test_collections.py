@@ -80,7 +80,7 @@ def test_vendored_identity_reproduces_dappers_frozen_vectors():
     for v in vectors:
         assert idn.mint(v["class"], v["instance"])["id"] == v["expected_id"], v["name"]
     assert idn.VENDOR_INFO["repository"] == "broadinstitute/dapper"
-    assert idn.DAPPER_VERSION == "0.3.0-a1"
+    assert idn.DAPPER_VERSION == "0.3.1"
 
 
 def test_mint_refuses_fields_the_class_does_not_have():
@@ -243,6 +243,25 @@ def test_reveal_candidates_come_from_run_query(published):
                   "gene(symbol: \"FIXG1\") { symbol }", "phenotypes { id }"):
         gone = client.post("/v1/graphql", json={"query": "{ %s }" % field}).json()
         assert gone.get("errors") and "Cannot query field" in gone["errors"][0]["message"], field
+
+
+def test_a_published_manifest_declares_its_prefixes_on_the_collection(published):
+    """A file-based collection's manifest `prefixes` are recorded on the collection when a release is published,
+    and expand the identifiers of the claims it mints (docs/prefixes.md)."""
+    described = client.get("/v1/collections/pigean").json()
+    assert described["prefixes"]["HGNC.SYMBOL"] == "https://identifiers.org/hgnc.symbol:"
+    assert set(described["prefixes"]) == {"HGNC.SYMBOL", "biolink", "KPN.TRAIT"}
+    body = _run({"trait": "FIXPHENO", "library": "fixture-v1", "priorMax": 100.0, "topGenes": 20, "setsPerGene": 0},
+                claims=["measurement"]).json()
+    claim = body["rows"][0]["claims"]["measurement"]
+    served = client.get(f"/v1/objects/{claim['id']}").json()
+    assert {c["key"] for c in served["collections"]} == {"pigean"}  # one entry per release holding it
+    proposition = client.get(f"/v1/objects/{served['proposition']}").json()
+    assert {c["key"] for c in proposition["collections"]} == {"pigean"}
+    curies = [v for v in (proposition.get("subject_entity"), proposition.get("object_entity"))
+              if isinstance(v, str) and v.split(":", 1)[0] in described["prefixes"]]
+    assert curies and all(proposition["links"][c].startswith(described["prefixes"][c.split(":", 1)[0]])
+                          for c in curies), proposition
 
 
 def test_dimension_values_list_what_a_param_takes(published):

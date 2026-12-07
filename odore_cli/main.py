@@ -1,28 +1,28 @@
-"""claims: build, publish and query collections.
+"""odore, the OpenDORE (Open Digital Object Registry & Exchange) CLI: build, publish and query collections.
 
-    claims sources check s3://bucket/prefix/
-    claims collection init <new dir> --handle pigean --source s3://bucket/prefix/ --sample gene_stats=a/b/c.json ...
-    claims templates generate <collection dir>
-    claims vocab check <collection dir> [--version V] [--write-template]
-    claims collection validate <collection dir>
-    claims release plan <collection dir> --version 2026.11.1 [--only IBD,HEIGHT]
-    claims release publish <collection dir> 2026.11.1 [--first 25] [--workers 4]
-    claims release publish <collection dir> 2026.11.1 --api qa --index-to s3://bucket/prefix   (needs claims login)
-    claims release status <collection dir> 2026.11.1
-    claims sources verify <collection dir> 2026.11.1
-    claims query run pigean top-genes-with-sets --var trait=IBD --var topGenes=5
-    claims serve --port 8100
-    claims login [--api URL] [--no-wait | --continue]     (also: claims whoami, claims logout)
-    claims objects register <collection dir> --api qa      (an object collection; needs claims login)
-    claims objects deposit <collection dir> 2026.11.0 --api qa --from s3://bucket/prefix/ [--close]
-    claims objects close|status <collection dir> 2026.11.0 --api qa
+    odore sources check s3://bucket/prefix/
+    odore collection init <new dir> --handle pigean --source s3://bucket/prefix/ --sample gene_stats=a/b/c.json ...
+    odore templates generate <collection dir>
+    odore vocab check <collection dir> [--version V] [--write-template]
+    odore collection validate <collection dir>
+    odore release plan <collection dir> --version 2026.11.1 [--only IBD,HEIGHT]
+    odore release publish <collection dir> 2026.11.1 [--first 25] [--workers 4]
+    odore release publish <collection dir> 2026.11.1 --api qa --index-to s3://bucket/prefix   (needs odore login)
+    odore release status <collection dir> 2026.11.1
+    odore sources verify <collection dir> 2026.11.1
+    odore query run pigean top-genes-with-sets --var trait=IBD --var topGenes=5
+    odore serve --port 8100
+    odore login [--api URL] [--no-wait | --continue]     (also: odore whoami, odore logout)
+    odore objects register <collection dir> --api qa      (an object collection; needs odore login)
+    odore objects deposit <collection dir> 2026.11.0 --api qa --from s3://bucket/prefix/ [--close]
+    odore objects close|status <collection dir> 2026.11.0 --api qa
 
 Every command that touches a deployment needs --db (the control-plane SQLite
 file) and --index-dir (the Parquet index), or CLAIMS_DB and CLAIMS_INDEX_DIR.
 It refuses to run when CLAIMS_MYSQL_HOST is set: this CLI is for local stacks.
-`claims login` signs in to a deployed API instead (device code; docs/cli-login.md),
+`odore login` signs in to a deployed API instead (device code; docs/cli-login.md),
 and `release publish --api` publishes into one with that sign-in, reading the files
-here (docs/publishing-to-a-deployment.md). `claims objects` registers an object
+here (docs/publishing-to-a-deployment.md). `odore objects` registers an object
 collection and deposits DAPPER documents into its releases with the same sign-in
 (docs/depositing-objects.md).
 
@@ -61,7 +61,7 @@ def _require_cli_packages():
     missing = [m for m in ("yaml", "fastapi", "duckdb", "httpx") if importlib.util.find_spec(m) is None]
     if missing:
         repo = Path(__file__).resolve().parent.parent
-        sys.exit(f"claims: missing Python packages ({', '.join(missing)}). Install the CLI's requirements:\n"
+        sys.exit(f"odore: missing Python packages ({', '.join(missing)}). Install the CLI's requirements:\n"
                  f"  {repo / '.venv/bin/pip'} install -r {repo / 'requirements-cli.txt'}")
 
 
@@ -70,6 +70,7 @@ _require_cli_packages()
 import yaml  # noqa: E402
 
 from . import auth  # noqa: E402
+from . import docs as docs_cli  # noqa: E402
 from . import objects as objects_cli  # noqa: E402
 from . import scaffold  # noqa: E402
 from . import vocab  # noqa: E402
@@ -127,7 +128,7 @@ def _fmt_bytes(n: int) -> str:
 def _load_source(collection_dir: Path) -> dict:
     p = collection_dir / "source.yaml"
     if not p.exists():
-        sys.exit(f"{p} not found: say where the result files live (see `claims --help`)")
+        sys.exit(f"{p} not found: say where the result files live (see `odore --help`)")
     source = yaml.safe_load(p.read_text())
     for key in ("location", "path", "roles"):
         if key not in source:
@@ -379,13 +380,13 @@ def cmd_collection_init(args):
         vocab.write_vocabulary(out_dir / doc["mappings"][trait_dim], out_dir / doc["xrefs"][trait_dim], keys, release,
                                vocab.Suggester(release) if release else None)
     (out_dir / "collection.yaml").write_text(scaffold.dump(doc, {
-        "collection": "Drafted by `claims collection init`. Finish every TODO, then `claims collection validate`.\n"
+        "collection": "Drafted by `odore collection init`. Finish every TODO, then `odore collection validate`.\n"
                       "The handle is the collection's identity: every claim id depends on it.",
         "metrics": "One entry per score column. Remove columns that are not results (counts, parameters).",
         "entities": "How each column's values become identifiers. A TODO prefix must be replaced.",
         "file_roles": "What each kind of file means. Part of what claim ids depend on.",
         "mappings": "The collection's own vocabulary: how each key becomes an id, and what the id means. The\n"
-                    "service reads nothing else. Fill it for every key: claims vocab check <dir> --write-template.",
+                    "service reads nothing else. Fill it for every key: odore vocab check <dir> --write-template.",
     }))
     templates = scaffold.generate_templates(doc)
     for name, t in templates.items():
@@ -417,7 +418,7 @@ def cmd_collection_init(args):
         print(f"edge kind    {kind}: {ek['from']['entity']} -> {ek['to']['entity']}")
     print(f"wrote        {out_dir}/ (collection.yaml, source.yaml, {len(templates)} templates, "
           f"{'1 query' if q else 'no query'}, GUIDE.md)")
-    print(f"next         read {out_dir}/GUIDE.md, finish the TODOs, then: claims collection validate {out_dir}")
+    print(f"next         read {out_dir}/GUIDE.md, finish the TODOs, then: odore collection validate {out_dir}")
 
 
 def _edge_kind(role: str, edges: dict) -> str:
@@ -434,7 +435,7 @@ def _role(smp: dict, kind: str, dim_columns: dict) -> dict:
 
 def _write_guide(out_dir: Path, args, samples, doc, source, dim_columns, templates, query) -> None:
     lines = [f"# Finishing the `{doc['collection']}` collection", "",
-             "`claims collection init` drafted this directory from sample files. It could read the files' shape,",
+             "`odore collection init` drafted this directory from sample files. It could read the files' shape,",
              "but not what the numbers mean or who stands behind them. Work through the checklist, then publish.", "",
              "## Checklist", "",
              "1. **Metrics** (`collection.yaml` → `metrics`). Keep only columns that are results. For each, write",
@@ -451,9 +452,9 @@ def _write_guide(out_dir: Path, args, samples, doc, source, dim_columns, templat
              "   Edit the wording if you like. To add evidence tiers, add a rule under `tier_rules` and a claim",
              "   with `focus:` and `classify:` (see the PIGEAN collection's `templates/gene.yaml`).",
              "7. **Query** (`queries/`). Replace the example's TODO values with a real dataset.", "",
-             "Then:", "", "```bash", f"claims collection validate {out_dir}",
-             f"claims release plan {out_dir} --version 0.1.0 --only <one dimension value>",
-             f"claims release publish {out_dir} 0.1.0", "```", "",
+             "Then:", "", "```bash", f"odore collection validate {out_dir}",
+             f"odore release plan {out_dir} --version 0.1.0 --only <one dimension value>",
+             f"odore release publish {out_dir} 0.1.0", "```", "",
              "## What the samples showed", ""]
     for role, smp in samples.items():
         lines.append(f"- `{role}`: `{smp['rel']}`, {smp['fmt']}, {len(smp['rows']):,} rows sampled"
@@ -515,6 +516,14 @@ def cmd_collection_validate(args):
         print("queries      ok   " + ", ".join(col.queries) + ": no step orders or filters on another kind's metric")
     else:
         print("queries      ok   none")
+    if d.get("docs"):
+        from service.collections.manifest import doc_pages
+
+        try:
+            pages = doc_pages(col)
+        except ManifestError as exc:
+            sys.exit(f"invalid: {exc}")
+        print("docs         ok   " + ", ".join(f"{p['page']} ({len(p['markdown'].encode()):,} bytes)" for p in pages))
     commit, dirty, _ = _git_info(col.manifest.path)
     git = (f"{commit[:7]}{', uncommitted changes' if dirty else ', clean'}" if commit
            else "not in git (a release records it as uncommitted)")
@@ -590,7 +599,7 @@ def cmd_release_plan(args):
             **({"provenance": provenance} if provenance else {}), "datasets": datasets}
     rel_path, side_path = _release_paths(collection_dir, args.version)
     rel_path.parent.mkdir(parents=True, exist_ok=True)
-    header = (f"# Release {args.version} of the {col.key} collection, planned by `claims release plan` from\n"
+    header = (f"# Release {args.version} of the {col.key} collection, planned by `odore release plan` from\n"
               f"# {source['location']}{source['path']}. Files are referenced by location; each one's sha256 is\n"
               "# recorded when publishing first reads it. `where` holds only rows above the bounds.\n")
     rel_path.write_text(header + yaml.safe_dump(spec, sort_keys=False, width=200))
@@ -659,7 +668,7 @@ def _apply_unmapped(col, collection_dir: Path, datasets: list[dict]) -> tuple[li
                      + (f" ({policy}): {', '.join(bad[:5])}{', ...' if len(bad) > 5 else ''}" if bad else ""))
         if bad and policy == "refuse":
             sys.exit(f"{len(bad)} {dim} value(s) resolve nowhere and `unmapped: refuse` is set: {', '.join(bad[:10])}. "
-                     f"Map them: claims vocab check {collection_dir} --write-template")
+                     f"Map them: odore vocab check {collection_dir} --write-template")
         if bad and policy == "skip":
             drop[dim] = set(bad)
     if drop:
@@ -747,8 +756,8 @@ def _ensure_vocabulary_entries(manifest: Path, dim: str, rel: str, xrel: str) ->
     """Add `mappings: {dim: rel}` and `xrefs: {dim: xrel}` to collection.yaml unless they are there."""
     import yaml as _yaml
 
-    for block, path, note in (("mappings", rel, "The collection's own vocabulary: keys -> ids (claims vocab check)."),
-                              ("xrefs", xrel, "Cross-references of the mapped ids (claims vocab check).")):
+    for block, path, note in (("mappings", rel, "The collection's own vocabulary: keys -> ids (odore vocab check)."),
+                              ("xrefs", xrel, "Cross-references of the mapped ids (odore vocab check).")):
         text = manifest.read_text()
         doc = _yaml.safe_load(text)
         if (doc.get(block) or {}).get(dim) == path:
@@ -851,7 +860,7 @@ def cmd_provenance_draft(args):
     out = collection_dir / (args.out or "provenance/run.dapper.yaml")
     out.parent.mkdir(parents=True, exist_ok=True)
     header = ("# DAPPER provenance for the run that wrote this collection's result files. Drafted by\n"
-              "# `claims provenance draft`; ids are content addresses, so re-run the command after any edit.\n")
+              "# `odore provenance draft`; ids are content addresses, so re-run the command after any edit.\n")
     out.write_text(header + yaml.safe_dump({"activities": [run], "files": files, "was_generated_by_edges": edges},
                                            sort_keys=False, width=200))
     rel = str(out.relative_to(collection_dir))
@@ -880,7 +889,7 @@ def _publish_once(args, collection_dir: Path, shard: str | None) -> dict:
     col = load_collection(collection_dir)
     rel_path, side_path = _release_paths(collection_dir, args.version)
     if not rel_path.exists():
-        sys.exit(f"{rel_path} not found: run `claims release plan` first")
+        sys.exit(f"{rel_path} not found: run `odore release plan` first")
     spec, base = load_release(rel_path)
     listing = json.loads(side_path.read_text()) if side_path.exists() else {}
     pins = src.Pins(Path(os.environ["CLAIMS_INDEX_DIR"]))
@@ -912,7 +921,8 @@ def _publish_once(args, collection_dir: Path, shard: str | None) -> dict:
             from . import push
 
             target = push.RemoteTarget(_publish_api(args), _publisher_token(args), col, args.version,
-                                       args.index_to, Path(os.environ["CLAIMS_INDEX_DIR"]) / "push-staging")
+                                       args.index_to, Path(os.environ["CLAIMS_INDEX_DIR"]) / "push-staging",
+                                       organization=args.org)
         else:
             con = _connect()
         result = publish(con, col, spec, base, allow_dirty=True, progress=progress, fetch=fetch, workdir=workdir,
@@ -935,7 +945,7 @@ def _publisher_token(args) -> str:
     api = _publish_api(args)
     token = auth.token_for(api)
     if not token:
-        sys.exit(f"claims: not signed in to {api}. Run `claims login --api {api}` first.")
+        sys.exit(f"odore: not signed in to {api}. Run `odore login --api {api}` first.")
     return token
 
 
@@ -944,7 +954,7 @@ def cmd_release_publish(args):
     collection_dir = Path(args.collection).resolve()
     left = scaffold.todos(collection_dir)
     if left and not args.allow_draft:
-        sys.exit(f"{len(left)} TODO(s) left in {collection_dir} (`claims collection validate` lists them); claims "
+        sys.exit(f"{len(left)} TODO(s) left in {collection_dir} (`odore collection validate` lists them); claims "
                  "published now would carry them. Finish them, or pass --allow-draft for a test deployment.")
     if args.api and not args.index_to:
         sys.exit("name where the index goes: --index-to s3://bucket/prefix (a bucket the service may read)")
@@ -960,10 +970,11 @@ def cmd_release_publish(args):
         print(f"publishing with {args.workers} workers", flush=True)
         procs = []
         for i in range(args.workers):
-            cmd = [sys.executable, "-m", "claims_cli.main", "--db", str(db), "--index-dir", str(index),
+            cmd = [sys.executable, "-m", "odore_cli.main", "--db", str(db), "--index-dir", str(index),
                    "release", "publish", str(collection_dir), args.version, "--shard", f"{i}/{args.workers}",
                    "--quiet", *(["--allow-draft"] if args.allow_draft else []),
-                   *(["--api", args.api, "--index-to", args.index_to] if args.api else [])]
+                   *(["--api", args.api, "--index-to", args.index_to] if args.api else []),
+                   *(["--org", args.org] if args.org else [])]
             if args.first:
                 cmd += ["--first", str(-(-args.first // args.workers))]
             procs.append(subprocess.Popen(cmd, cwd=REPO, stdout=subprocess.PIPE, text=True))
@@ -986,6 +997,10 @@ def cmd_release_publish(args):
         return
     print(f"recorded     {s['datasets']} datasets as {r.release_id} ({out['seconds']:.0f}s)"
           + (f" at {_publish_api(args)}" if args.api else ""))
+    if args.api:  # the collection's docs pages, when its manifest lists any (docs/collection-docs.md)
+        from service.collections.manifest import load_collection
+
+        docs_cli.send_if_listed(_publish_api(args), _publisher_token(args), load_collection(collection_dir), args.org)
     for k in ("rows", "edges", "mint_contexts_recorded", "index_bytes"):
         if k in s:
             print(f"  {k}: {_fmt_bytes(s[k]) if k == 'index_bytes' else f'{s[k]:,}'}")
@@ -1161,7 +1176,7 @@ def main(argv=None):
     import warnings
     warnings.filterwarnings("ignore", message=".*httpx.*starlette.testclient.*")
     warnings.filterwarnings("ignore", message=".*starlette.testclient.*httpx2.*")
-    parser = argparse.ArgumentParser(prog="claims", description=__doc__,
+    parser = argparse.ArgumentParser(prog="odore", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--db", help="control-plane SQLite file (or CLAIMS_DB)")
     parser.add_argument("--index-dir", help="Parquet index directory (or CLAIMS_INDEX_DIR)")
@@ -1193,6 +1208,11 @@ def main(argv=None):
     p.add_argument("--traits", help="KPN trait release file the trait vocabulary is started from "
                                     f"(default: $CLAIMS_TRAIT_RELEASE or {vocab.DEFAULT_TRAIT_RELEASE})")
     p.set_defaults(func=cmd_collection_init)
+    p = collection.add_parser("docs", help="push the collection's markdown docs pages to a deployed service")
+    p.add_argument("collection")
+    p.add_argument("--api", required=True, help="the deployed service (`qa`, or its base URL); needs `odore login`")
+    p.add_argument("--org", help="the organization the collection belongs to (checked; docs/organizations.md)")
+    p.set_defaults(func=docs_cli.cmd_collection_docs)
     p = collection.add_parser("validate", help="manifest, templates and queries; reads no data")
     p.add_argument("collection")
     p.set_defaults(func=cmd_collection_validate)
@@ -1220,9 +1240,11 @@ def main(argv=None):
     p.add_argument("--workdir", help="where files are downloaded while their dataset is read (default: a temp dir)")
     p.add_argument("--allow-draft", action="store_true", help="publish even though TODOs are left")
     p.add_argument("--api", help="publish into this deployed service instead (`qa`, or its base URL); needs "
-                   "`claims login` (docs/publishing-to-a-deployment.md)")
+                   "`odore login` (docs/publishing-to-a-deployment.md)")
     p.add_argument("--index-to", help="with --api: where the release's Parquet index goes (s3://bucket/prefix, a "
                    "bucket the service may read); the service serves from it and stores no rows")
+    p.add_argument("--org", help="with --api: the organization a new collection is created in (default: your "
+                   "personal one; docs/organizations.md)")
     p.add_argument("--quiet", action="store_true")
     p.set_defaults(func=cmd_release_publish)
     p = release.add_parser("status", help="how far a release has been published")

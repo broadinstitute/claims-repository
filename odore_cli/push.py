@@ -1,4 +1,4 @@
-"""Publishing a release into a deployed service: `claims release publish ... --api URL`
+"""Publishing a release into a deployed service: `odore release publish ... --api URL`
 (docs/publishing-to-a-deployment.md).
 
 RemoteTarget is where publish() sends a release instead of a database: the files are read and checked
@@ -45,9 +45,11 @@ class RemoteTarget:
 
     kind = "remote"
 
-    def __init__(self, api: str, token: str, col, version: str, index_location: str, staging: Path):
+    def __init__(self, api: str, token: str, col, version: str, index_location: str, staging: Path,
+                 organization: str | None = None):
         """`index_location` is where the datasets' Parquet indexes go (s3://bucket/prefix, a bucket the service
-        may read); `staging` is a local directory they are built in before upload."""
+        may read); `staging` is a local directory they are built in before upload. `organization` (--org) is the
+        organization a new collection is created in (default: the signed-in user's personal one)."""
         from service.collections.store import ParquetStore
 
         index_bucket.parse(index_location, server=False)
@@ -55,7 +57,9 @@ class RemoteTarget:
         self.staging = ParquetStore(staging)
         self.base = f"{api}/v1/publish/{urllib.parse.quote(col.key, safe='')}/{urllib.parse.quote(version, safe='')}"
         begun = self._send("POST", ":begin", {"files": collection_files(col), "prefix": repository_prefix(col),
-                                              "index_location": self.index_location})
+                                              "index_location": self.index_location,
+                                              **({"organization": organization} if organization else {})})
+        self.organization = begun.get("organization")
         self.bundle = begun["bundle"]
         self._existing = ({"release_id": begun["existing_release_id"], "was_revision_of": begun["existing_was_revision_of"]}
                           if begun.get("existing_release_id") else None)
@@ -84,7 +88,7 @@ class RemoteTarget:
                 except (ValueError, AttributeError):
                     detail = None
                 if exc.code == 401:
-                    sys.exit(f"claims: the token for {self.api} is expired or revoked. Run `claims login --api "
+                    sys.exit(f"odore: the token for {self.api} is expired or revoked. Run `odore login --api "
                              f"{self.api}`, then the same command again.")
                 if exc.code < 500 or attempt == RETRIES:
                     raise PublishError(f"{self.api} refused it ({exc.code}): {detail or exc.reason}")

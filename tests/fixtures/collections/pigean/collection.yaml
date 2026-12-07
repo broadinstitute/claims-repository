@@ -1,4 +1,4 @@
-# PIGEAN result collection: what the claims repository needs to ingest,
+# PIGEAN result collection: what OpenDORE needs to ingest,
 # mint and query PIGEAN results with no PIGEAN-specific service code.
 # Schema: claims-repository api/collections/collection.schema.json.
 # Supersedes methods/pigean/template.yaml (metrics, tier rules and wording
@@ -12,7 +12,7 @@ description: >-
   evidence-tier claims and gene-set roster claims from each row.
 owners: [dig-aggregator-pipeline]
 methods: [PIGEAN]
-dapper_profile: 0.3.0-a1
+dapper_profile: 0.3.1
 
 # Claims name this agent in was_attributed_to. Placeholder until agent
 # identities are agreed.
@@ -42,7 +42,7 @@ dataset_dimensions:
 # The collection's own vocabulary: PIGEAN trait keys -> KPN trait ids, with
 # each id's label, category, type and primary concept (mappings/trait.tsv),
 # and its cross-references to other ontologies (mappings/trait.sssom.tsv).
-# Written by `claims vocab check --write-template` from a kpn-data-models
+# Written by `odore vocab check --write-template` from a kpn-data-models
 # trait release; the service reads nothing else. A key the file does not map
 # keeps its value as given.
 mappings:
@@ -193,3 +193,9 @@ queries:
   - queries/top-genes-with-sets.yaml
   - queries/gene-across-traits.yaml
   - queries/gene-set-across-traits.yaml
+
+# Documentation pages for the collection's Docs tab (markdown; not part of any
+# claim id). Pushed with `odore collection docs`, separately from releases.
+docs:
+  - {page: guide, title: PIGEAN results guide, path: docs/guide.md}
+  - {page: agents, title: Using PIGEAN from an AI agent, path: docs/agents.md}

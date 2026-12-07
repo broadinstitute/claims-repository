@@ -1,13 +1,15 @@
-"""claims login / whoami / logout: device-code sign-in to a deployed claims API (docs/cli-login.md).
+"""odore login / whoami / logout: device-code sign-in to a deployed OpenDORE API (docs/cli-login.md).
 
-    claims login [--api URL]             prints a link and a code, waits for approval, saves the token
-    claims login --no-wait               prints the link and code and returns at once
-    claims login --continue              waits for that code's approval and saves the token
-    claims whoami [--api URL]
-    claims logout [--api URL]
+    odore login [--api URL]             prints a link and a code, waits for approval, saves the token
+    odore login --no-wait               prints the link and code and returns at once
+    odore login --continue              waits for that code's approval and saves the token
+    odore whoami [--api URL]             the email, its organizations (docs/organizations.md) and the token's expiry
+    odore logout [--api URL]
 
-Tokens are kept in ~/.config/claims/credentials.json (or $XDG_CONFIG_HOME/claims), mode 0600, one per API
-base URL. CLAIMS_TOKEN, when set, is used instead of the file (unattended runs). A token is never printed.
+Tokens are kept in ~/.config/odore/credentials.json (or $XDG_CONFIG_HOME/odore), mode 0600, one per API
+base URL. When that file does not exist but the one the CLI kept under its old name (`claims`,
+~/.config/claims/credentials.json) does, the old one is read; anything saved goes to the new file. CLAIMS_TOKEN,
+when set, is used instead of the file (unattended runs). A token is never printed.
 """
 from __future__ import annotations
 
@@ -22,8 +24,11 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
-QA = "https://api-qa.hugeampkpnbi.org/api/claims"
-CLIENT = "claims-cli/1"
+QA = "https://api-qa.hugeampkpnbi.org/api/opendore"
+# The path the API had before it became OpenDORE; dig-service-platform still routes it to the same service, so a
+# login saved under it is good for the new one.
+OLD_PATH, NEW_PATH = "/api/claims", "/api/opendore"
+CLIENT = "odore-cli/1"
 
 
 def api_base(value: str | None) -> str:
@@ -35,26 +40,43 @@ def api_base(value: str | None) -> str:
         url = urllib.parse.urlsplit(base)
         url.port  # noqa: B018  (raises on a malformed port)
     except ValueError:
-        sys.exit(f"claims: {base} is not a URL.")
+        sys.exit(f"odore: {base} is not a URL.")
     local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost", "::1")
     if (url.scheme != "https" and not local) or not url.hostname or url.username or url.password:
-        sys.exit(f"claims: {base} is not an https URL. Tokens are only sent over https (or to this machine).")
+        sys.exit(f"odore: {base} is not an https URL. Tokens are only sent over https (or to this machine).")
     return base
 
 
+def _config_root() -> Path:
+    return Path(os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config"))
+
+
 def credentials_path() -> Path:
-    root = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(root) / "claims" / "credentials.json"
+    """Where tokens are saved: $XDG_CONFIG_HOME/odore/credentials.json (~/.config/odore/...)."""
+    return _config_root() / "odore" / "credentials.json"
+
+
+def legacy_credentials_path() -> Path:
+    """The file the CLI kept before it was renamed from `claims` to `odore`; read only when the new one is missing."""
+    return _config_root() / "claims" / "credentials.json"
+
+
+def _read_path() -> Path:
+    """The credentials file read: the new one, else the old one when only that exists."""
+    path = credentials_path()
+    if not path.exists() and legacy_credentials_path().exists():
+        return legacy_credentials_path()
+    return path
 
 
 def _load() -> dict:
-    path = credentials_path()
+    path = _read_path()
     try:
         data = json.loads(path.read_text())
     except FileNotFoundError:
         return {"version": 1, "apis": {}, "pending": {}}
     except (OSError, json.JSONDecodeError) as exc:
-        sys.exit(f"claims: cannot read {path}: {exc}. Remove it and run `claims login` again.")
+        sys.exit(f"odore: cannot read {path}: {exc}. Remove it and run `odore login` again.")
     data.setdefault("apis", {})
     data.setdefault("pending", {})
     return data
@@ -79,7 +101,13 @@ def _save(data: dict) -> None:
 
 def token_for(api: str) -> str | None:
     """The token to send to `api`: CLAIMS_TOKEN, else the saved one."""
-    return os.environ.get("CLAIMS_TOKEN") or (_load()["apis"].get(api) or {}).get("token")
+    if os.environ.get("CLAIMS_TOKEN"):
+        return os.environ["CLAIMS_TOKEN"]
+    apis = _load()["apis"]
+    saved = apis.get(api)
+    if saved is None and api.endswith(NEW_PATH):
+        saved = apis.get(api[: -len(NEW_PATH)] + OLD_PATH)
+    return (saved or {}).get("token")
 
 
 def _call(method: str, url: str, body: dict | None = None, token: str | None = None) -> tuple[int, dict]:
@@ -99,7 +127,7 @@ def _call(method: str, url: str, body: dict | None = None, token: str | None = N
         except json.JSONDecodeError:
             return exc.code, {}
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        sys.exit(f"claims: cannot reach {url}: {getattr(exc, 'reason', exc)}")
+        sys.exit(f"odore: cannot reach {url}: {getattr(exc, 'reason', exc)}")
 
 
 def _detail(body: dict) -> str:
@@ -110,7 +138,7 @@ def _detail(body: dict) -> str:
 def _start(api: str) -> dict:
     status, body = _call("POST", f"{api}/v1/auth/device", {"client": CLIENT, "host": socket.gethostname()[:255]})
     if status != 200:
-        sys.exit(f"claims: could not start a sign-in at {api} ({status}): {_detail(body)}")
+        sys.exit(f"odore: could not start a sign-in at {api} ({status}): {_detail(body)}")
     return {"device_code": body["device_code"], "user_code": body["user_code"],
             "verification_uri": body["verification_uri"], "verification_uri_complete": body["verification_uri_complete"],
             "interval": int(body.get("interval") or 5), "expires_at": time.time() + int(body.get("expires_in") or 600)}
@@ -121,7 +149,7 @@ def _instructions(api: str, pending: dict) -> None:
     print(f"To sign in to {api}:\n"
           f"  open        {pending['verification_uri_complete']}\n"
           f"  and confirm {pending['user_code']}\n"
-          f"Sign in there with an admin Google account and approve. The code expires in {minutes} minutes.",
+          f"Sign in there with your Google account and approve. The code expires in {minutes} minutes.",
           flush=True)
 
 
@@ -131,7 +159,7 @@ def _wait(api: str, pending: dict) -> dict:
     print("waiting for approval...", flush=True)
     while True:
         if time.time() > pending["expires_at"]:
-            sys.exit("claims: the code expired before it was approved. Run `claims login` again.")
+            sys.exit("odore: the code expired before it was approved. Run `odore login` again.")
         time.sleep(interval)
         status, body = _call("POST", f"{api}/v1/auth/device/token", {"device_code": pending["device_code"]})
         if status == 200:
@@ -143,10 +171,10 @@ def _wait(api: str, pending: dict) -> dict:
             interval += 5
             continue
         if error == "access_denied":
-            sys.exit("claims: the sign-in was denied in the console.")
+            sys.exit("odore: the sign-in was denied in the console.")
         if error in ("expired_token", "invalid_grant"):
-            sys.exit("claims: the code expired or was already used. Run `claims login` again.")
-        sys.exit(f"claims: sign-in failed ({status}): {_detail(body)}")
+            sys.exit("odore: the code expired or was already used. Run `odore login` again.")
+        sys.exit(f"odore: sign-in failed ({status}): {_detail(body)}")
 
 
 def _finish(api: str, issued: dict) -> None:
@@ -165,11 +193,11 @@ def _finish(api: str, issued: dict) -> None:
 def cmd_login(args) -> None:
     api = api_base(args.api)
     if args.no_wait and args.resume:
-        sys.exit("claims: use either --no-wait or --continue")
+        sys.exit("odore: use either --no-wait or --continue")
     if args.resume:
         pending = _load()["pending"].get(api)
         if not pending:
-            sys.exit(f"claims: no sign-in is waiting for {api}. Run `claims login --no-wait` first.")
+            sys.exit(f"odore: no sign-in is waiting for {api}. Run `odore login --no-wait` first.")
         print(f"Continuing the sign-in with code {pending['user_code']}.", flush=True)
         _finish(api, _wait(api, pending))
         return
@@ -179,12 +207,12 @@ def cmd_login(args) -> None:
         data = _load()
         data["pending"][api] = pending
         _save(data)
-        print("After approving, run:  claims login --continue" + (f" --api {api}" if args.api else ""))
+        print("After approving, run:  odore login --continue" + (f" --api {api}" if args.api else ""))
         return
     try:
         issued = _wait(api, pending)
     except KeyboardInterrupt:
-        sys.exit("\nclaims: sign-in stopped. The code expires on its own.")
+        sys.exit("\nodore: sign-in stopped. The code expires on its own.")
     _finish(api, issued)
 
 
@@ -192,14 +220,20 @@ def cmd_whoami(args) -> None:
     api = api_base(args.api)
     token = token_for(api)
     if not token:
-        sys.exit(f"claims: not signed in to {api}. Run `claims login`.")
+        sys.exit(f"odore: not signed in to {api}. Run `odore login`.")
     status, body = _call("GET", f"{api}/v1/auth/whoami", token=token)
     if status == 401:
-        sys.exit(f"claims: the token for {api} is expired or revoked. Run `claims login`.")
+        sys.exit(f"odore: the token for {api} is expired or revoked. Run `odore login`.")
     if status != 200:
-        sys.exit(f"claims: whoami failed ({status}): {_detail(body)}")
-    source = "CLAIMS_TOKEN" if os.environ.get("CLAIMS_TOKEN") else str(credentials_path())
-    print(f"{body['email']} at {api}\n  token {body['token_id']}, expires {body['expires_at']} (from {source})")
+        sys.exit(f"odore: whoami failed ({status}): {_detail(body)}")
+    source = "CLAIMS_TOKEN" if os.environ.get("CLAIMS_TOKEN") else str(_read_path())
+    token = body.get("token") or {"token_id": body.get("token_id"), "expires_at": body.get("expires_at")}
+    print(f"{body['email']} at {api}\n  token {token.get('token_id') or '-'}, expires {token.get('expires_at')} "
+          f"(from {source})")
+    organizations = body.get("organizations")
+    if organizations is not None:
+        print("  organizations: " + (", ".join(f"{o['key']} ({o['kind']}, {o['role']})" for o in organizations)
+                                     or "none"))
 
 
 def cmd_logout(args) -> None:
@@ -208,14 +242,14 @@ def cmd_logout(args) -> None:
     saved = data["apis"].get(api)
     token = os.environ.get("CLAIMS_TOKEN") or (saved or {}).get("token")
     if not token:
-        sys.exit(f"claims: not signed in to {api}.")
+        sys.exit(f"odore: not signed in to {api}.")
     status, body = _call("POST", f"{api}/v1/auth/logout", token=token)
     if status == 200:
         print(f"Revoked {body.get('token_id')} at {api}.")
     elif status == 401:
         print(f"The token for {api} was already expired or revoked.")
     else:
-        sys.exit(f"claims: logout failed ({status}): {_detail(body)}. The token was kept; try again.")
+        sys.exit(f"odore: logout failed ({status}): {_detail(body)}. The token was kept; try again.")
     if saved and (not os.environ.get("CLAIMS_TOKEN") or saved.get("token") == token):
         data["apis"].pop(api, None)
         _save(data)
@@ -225,7 +259,7 @@ def cmd_logout(args) -> None:
 
 
 def add_commands(sub) -> None:
-    p = sub.add_parser("login", help="sign in to a deployed claims API with a device code")
+    p = sub.add_parser("login", help="sign in to a deployed OpenDORE API with a device code")
     p.add_argument("--api", help=f"the API's base URL (default: $CLAIMS_API, else {QA})")
     p.add_argument("--no-wait", action="store_true", help="print the link and code and return; finish with --continue")
     p.add_argument("--continue", dest="resume", action="store_true", help="finish a sign-in started with --no-wait")

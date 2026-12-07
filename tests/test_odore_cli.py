@@ -1,4 +1,4 @@
-"""The claims CLI's pure parts: path patterns, row bounds, and the deployment guard."""
+"""The odore CLI's pure parts: path patterns, row bounds, and the deployment guard."""
 from __future__ import annotations
 
 import os
@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from claims_cli import sources as src
-from claims_cli.main import _parse_where
+from odore_cli import sources as src
+from odore_cli.main import _parse_where
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -34,7 +34,7 @@ def test_where_parses_strict_lower_bounds_only():
 
 
 def test_cli_refuses_a_shared_mysql_target_and_an_unnamed_deployment(tmp_path):
-    base = [sys.executable, "-m", "claims_cli.main"]
+    base = [sys.executable, "-m", "odore_cli.main"]
     env = {**os.environ, "CLAIMS_MYSQL_HOST": "example.invalid"}
     out = subprocess.run(base + ["--db", str(tmp_path / "c.db"), "--index-dir", str(tmp_path / "i"), "release", "status",
                                  str(tmp_path), "1"], cwd=ROOT, env=env, capture_output=True, text=True)
@@ -76,7 +76,7 @@ def test_collection_init_drafts_a_valid_collection_from_samples(tmp_path):
         "mappings": [{"target_id": "EFO:9999991", "target_ontology": "EFO", "mapping_predicate": "skos:exactMatch",
                       "target_label": "fixture disease", "confidence": 0.9, "mapping_justification": "curated"}]}]}))
     env = {k: v for k, v in os.environ.items() if k not in ("CLAIMS_MYSQL_HOST",)}
-    run = subprocess.run([sys.executable, "-m", "claims_cli.main", "collection", "init", str(out), "--handle", "fixture",
+    run = subprocess.run([sys.executable, "-m", "odore_cli.main", "collection", "init", str(out), "--handle", "fixture",
                           "--traits", str(traits),
                           "--method", "PIGEAN", "--source", str(src_dir) + "/",
                           "--sample", "gene_stats=combined_gene_stats/fixture-v1/portal/FIXPHENO/combined_gene_stats.json",
@@ -111,7 +111,7 @@ def test_collection_init_drafts_a_valid_collection_from_samples(tmp_path):
     assert sorted(t.doc["template"] for t in col.templates) == ["gene-set-trait", "gene-trait", "member-of-roster"]
     assert list(col.queries) == ["top-gene-trait-with-gene-set-trait"]
     assert (out / "GUIDE.md").read_text().startswith("# Finishing the `fixture` collection")
-    validate = subprocess.run([sys.executable, "-m", "claims_cli.main", "collection", "validate", str(out)],
+    validate = subprocess.run([sys.executable, "-m", "odore_cli.main", "collection", "validate", str(out)],
                               cwd=ROOT, env=env, capture_output=True, text=True)
     assert validate.returncode == 0 and "TODO(s) left" in validate.stdout
 
@@ -120,7 +120,7 @@ def test_generated_templates_render_claims_for_every_kind(tmp_path):
     import yaml
 
     from service.collections.manifest import load_collection
-    from claims_cli import scaffold
+    from odore_cli import scaffold
 
     col_dir = tmp_path / "pigean"
     import shutil
@@ -139,7 +139,7 @@ def test_generated_templates_render_claims_for_every_kind(tmp_path):
 
 def test_validate_reports_an_object_collection():
     """kind: objects has object kinds, not metrics or claim templates; validate must not assume them."""
-    out = subprocess.run([sys.executable, "-m", "claims_cli.main", "collection", "validate",
+    out = subprocess.run([sys.executable, "-m", "odore_cli.main", "collection", "validate",
                           str(ROOT / "tests" / "fixtures" / "collections" / "catalog-test")],
                          cwd=ROOT, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr

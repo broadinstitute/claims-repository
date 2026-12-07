@@ -1,22 +1,25 @@
-"""Device-code sign-in for the claims CLI, and the publisher tokens it issues.
+"""Device-code sign-in for the odore CLI, and the publisher tokens it issues.
 
-The `claims` CLI often runs on a remote server, sometimes driven by an agent,
+The `odore` CLI often runs on a remote server, sometimes driven by an agent,
 with no browser. It signs in with a device code (RFC 8628,
 docs/cli-login.md):
 
   1. POST /v1/auth/device: the CLI gets a secret device code and a short user
-     code, and shows the user code with the console's /admin/device link.
-  2. An admin opens that page (Google sign-in, the console's ADMIN_EMAILS),
-     sees the requesting host and IP, and approves or denies. The console's
-     server calls the admin API with a `device_approve` assertion
-     (service/admin.py), so the approver's email comes from the signed
-     assertion, never from a request body.
+     code, and shows the user code with the site's /device link
+     (CLAIMS_DEVICE_URL).
+  2. The user opens that page (Google sign-in, any verified account), sees the
+     requesting host and IP, and approves or denies it for themselves. The
+     site's server calls the account API with a `device_approve` assertion
+     (service/account.py; the admin console's /v1/admin/api/device routes
+     answer the same), so the approver's email comes from the signed
+     assertion, never from a request body. What the token may then publish is
+     decided per collection by its organization (service/orgs.py).
   3. The CLI polls POST /v1/auth/device/token. Once approved, the code is
      exchanged, exactly once, for a publisher token (`clp_...`, 30 days).
 
 The device code and the token are 32 random bytes each. Only their SHA-256 is
 stored. A token is opaque, can be listed (never shown) and revoked from the
-console, and revoked by its holder (`claims logout`). `require_publisher` is
+console, and revoked by its holder (`odore logout`). `require_publisher` is
 the dependency publish routes use. Every request, decision, issue and
 revocation is audited in admin_auth_events.
 """
@@ -52,11 +55,12 @@ KEEP_DECIDED = timedelta(days=1)  # expired codes are deleted after this; the au
 MAX_HOST = 255
 MAX_CLIENT = 64
 
-VERIFICATION_URL = os.environ.get("CLAIMS_DEVICE_VERIFICATION_URL",
-                                  "https://claims-repository.vercel.app/admin/device").rstrip("/")
+# The site's page where a user approves their own CLI sign-in. CLAIMS_DEVICE_VERIFICATION_URL is the older name.
+VERIFICATION_URL = (os.environ.get("CLAIMS_DEVICE_URL") or os.environ.get("CLAIMS_DEVICE_VERIFICATION_URL")
+                    or "https://claims-repository.vercel.app/device").rstrip("/")
 
 # One answer for a missing, malformed, unknown, expired or revoked token: the caller learns nothing about which.
-UNAUTHORIZED = "Sign in with `claims login`: a valid publisher token is required."
+UNAUTHORIZED = "Sign in with `odore login`: a valid publisher token is required."
 NO_STORE = {"Cache-Control": "no-store", "Pragma": "no-cache"}
 
 
@@ -196,7 +200,7 @@ def exchange(con, device_code) -> dict:
         if row is None or not hmac.compare_digest(str(row["device_code_sha256"]), digest):
             raise DeviceError("invalid_grant", "Unknown device code.")
         if row["status"] == "consumed" or _parse(row["expires_at"]) <= now:
-            raise DeviceError("expired_token", "This sign-in expired or was already used. Run `claims login` again.")
+            raise DeviceError("expired_token", "This sign-in expired or was already used. Run `odore login` again.")
         if row["status"] == "denied":
             raise DeviceError("access_denied", "The sign-in was denied in the console.")
         last = _parse(row["last_polled_at"])
@@ -216,7 +220,7 @@ def exchange(con, device_code) -> dict:
         cur = con.execute("UPDATE device_codes SET status = 'consumed', token_id = ? "
                           "WHERE device_code_sha256 = ? AND status = 'approved'", (token_id, digest))
         if cur.rowcount != 1:
-            raise DeviceError("expired_token", "This sign-in was already used. Run `claims login` again.")
+            raise DeviceError("expired_token", "This sign-in was already used. Run `odore login` again.")
         token = "clp_" + secrets.token_urlsafe(32)
         email, host = row["decided_by"], row["host"]
         expires = now + timedelta(seconds=TOKEN_TTL)
@@ -386,10 +390,22 @@ async def device_token(body: TokenRequest):
 
 @router.get("/whoami")
 async def whoami(request: Request):
-    """Who a publisher token signs in as, and until when."""
+    """Who a publisher token signs in as, the organizations that email belongs to, and until when the token
+    lasts: {email, organizations: [{key, name, kind, role}], token: {token_id, expires_at}}. Makes the user's
+    personal organization on first sight."""
+    from . import orgs
+
     publisher = await require_publisher(request)
-    return JSONResponse({"email": publisher["email"], "token_id": publisher["token_id"],
-                         "expires_at": publisher["expires_at"]}, headers=NO_STORE)
+
+    def run(con):
+        orgs.ensure_user(con, publisher["email"])
+        return orgs.memberships(con, publisher["email"])
+    organizations = await run_in_threadpool(_connected, run)
+    return JSONResponse({"email": publisher["email"], "organizations": organizations,
+                         "token": {"token_id": publisher["token_id"], "expires_at": publisher["expires_at"]},
+                         # also at the top level, as clients before organizations read them
+                         "token_id": publisher["token_id"], "expires_at": publisher["expires_at"]},
+                        headers=NO_STORE)
 
 
 @router.post("/logout")

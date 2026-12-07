@@ -1,4 +1,4 @@
-"""`claims login`, `whoami` and `logout` against a real HTTP server running this service (claims_cli/auth.py)."""
+"""`odore login`, `whoami` and `logout` against a real HTTP server running this service (odore_cli/auth.py)."""
 import socket
 import stat
 import threading
@@ -7,8 +7,8 @@ import time
 import pytest
 import uvicorn
 
-from claims_cli import auth
-from claims_cli import main as cli
+from odore_cli import auth
+from odore_cli import main as cli
 from service import db as service_db
 from service import device_login
 from service.app import app
@@ -86,7 +86,7 @@ def test_no_wait_then_continue(api, capsys, monkeypatch):
     monkeypatch.setattr(auth.time, "sleep", lambda _s: None)
     cli.main(["login", "--api", api, "--no-wait"])
     out = capsys.readouterr().out
-    assert "claims login --continue --api " + api in out
+    assert "odore login --continue --api " + api in out
     pending = auth._load()["pending"][api]
     assert pending["user_code"] == _code(out)
     assert stat.S_IMODE(auth.credentials_path().stat().st_mode) == 0o600
@@ -136,3 +136,46 @@ def test_only_https_or_this_machine():
     assert auth.api_base("http://localhost:8110") == "http://localhost:8110"
     assert auth.api_base(None) == auth.QA
     assert auth.api_base("https://x.example.org/api/claims/v1/") == "https://x.example.org/api/claims"
+
+
+def test_credentials_saved_under_the_old_name_are_read_until_the_new_file_exists(api, tmp_path, capsys, monkeypatch):
+    """The CLI was renamed from `claims` to `odore`: a token saved in ~/.config/claims/credentials.json still works
+    while ~/.config/odore/credentials.json does not exist, and the next save goes to the new file only."""
+    monkeypatch.setattr(auth.time, "sleep", lambda _s: None)
+    assert auth.credentials_path() == tmp_path / "odore" / "credentials.json"
+    assert auth.legacy_credentials_path() == tmp_path / "claims" / "credentials.json"
+    cli.main(["login", "--api", api, "--no-wait"])
+    _approve(auth._load()["pending"][api]["user_code"], "old-name@example.org")
+    cli.main(["login", "--api", api, "--continue"])
+    capsys.readouterr()
+    old = auth.legacy_credentials_path()
+    old.parent.mkdir(mode=0o700)
+    auth.credentials_path().rename(old)
+    assert not auth.credentials_path().exists()
+
+    cli.main(["whoami", "--api", api])
+    out = capsys.readouterr().out
+    assert "old-name@example.org at " + api in out and str(old) in out
+    data = auth._load()
+    data["pending"]["https://elsewhere.example.org"] = {"user_code": "ABCD-EFGH"}
+    auth._save(data)
+    assert auth.credentials_path().exists() and old.exists()
+    assert auth._load()["apis"][api]["email"] == "old-name@example.org"
+
+    # Once the new file exists, the old one is never read again.
+    old.write_text('{"version": 1, "apis": {"%s": {"token": "clp_stale"}}, "pending": {}}' % api)
+    assert auth.token_for(api) != "clp_stale"
+
+
+def test_a_login_saved_under_the_old_api_path_serves_the_new_one(monkeypatch):
+    """The API moved from /api/claims to /api/opendore on the same host; the platform routes both to one service."""
+    monkeypatch.delenv("CLAIMS_TOKEN", raising=False)
+    auth._save({"version": 1, "pending": {}, "apis": {
+        "https://x.example.org/api/claims": {"token": "clp_old_path"}}})
+    assert auth.token_for("https://x.example.org/api/opendore") == "clp_old_path"
+    assert auth.token_for("https://y.example.org/api/opendore") is None
+    auth._save({"version": 1, "pending": {}, "apis": {
+        "https://x.example.org/api/claims": {"token": "clp_old_path"},
+        "https://x.example.org/api/opendore": {"token": "clp_new_path"}}})
+    assert auth.token_for("https://x.example.org/api/opendore") == "clp_new_path"
+    assert auth.QA.endswith("/api/opendore")

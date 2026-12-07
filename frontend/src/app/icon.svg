@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 533 533" fill="none">
+  <style>.m{color:#1a1a1a}@media (prefers-color-scheme: dark){.m{color:#e8e8e6}}</style>
+  <g class="m">
+    <g stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M69.5 483V88.9Q69.5 72.9 85 70.6L338 38H446Q463.5 38 463.5 55.5V483" stroke-width="39"/>
+      <path d="M343.5 38V483" stroke-width="25" stroke-linecap="butt"/>
+      <path d="M352 150A72 37 0 0 1 424 187A72 37 0 0 1 352 224M424 254A72 37 0 0 1 352 291M424 321A72 37 0 0 1 352 358M424 387A72 37 0 0 1 352 424M424 187V387" stroke-width="21"/>
+      <path d="M24 495H509" stroke-width="38"/>
+    </g>
+    <path d="M69.5 448.8L343.5 479.4V495H69.5z" fill="currentColor"/>
+    <circle cx="284.5" cy="268.5" r="22.5" fill="currentColor"/>
+  </g>
+</svg>

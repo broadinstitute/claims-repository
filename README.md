@@ -1,8 +1,10 @@
-# claims-repository
+# OpenDORE
 
-Independently installable service that owns deposited DAPPER Claims: deposit (structural and
-identifier checks in v0; full profile validation is Task 5), retrieval
-by `dapper:Claim` ID, and a typed GraphQL query surface over them (SIIPR build-plan Tasks 5–7).
+OpenDORE (Open Digital Object Registry & Exchange) is an independently installable service that holds
+deposited DAPPER objects at their content addresses: deposit (validated against the vendored DAPPER schema),
+retrieval by `dapper:` ID, and a typed GraphQL query surface over them (SIIPR build-plan Tasks 5–7). Its
+repository, packages and database keep the name claims-repository. Every object belongs to a collection, and
+prefixes are declared per collection ([docs/prefixes.md](docs/prefixes.md)).
 Depends on broadinstitute/dapper (pinned profile `0.2.0-a1`); provenance resolution for referenced
 `dapper:File`/`dapper:GeneSet` IDs belongs to broadinstitute/provenance-indexer.
 
@@ -32,6 +34,8 @@ such as `trait`. There are no per-method GraphQL fields ([docs/collections.md](d
   queried** (synthesized from index rows + the method template, verified on every serve from a live index row).
 - [docs/query-graph-design.md](docs/query-graph-design.md) — execution semantics, storage design
   (MySQL, reveal-style), QA deployment, and open Day-2 decisions.
+- [docs/prefixes.md](docs/prefixes.md) — prefixes per collection, the `collections` and `links` an object is
+  served with, objects in several collections, and what must happen before this is deployed.
 - [docs/collections.md](docs/collections.md) — collections as the general unit, so any method
   can register files, claim templates and queries without service code (phases 1–4 built; §12)
 - [docs/admin-console.md](docs/admin-console.md) — the admin console (`/admin` in [frontend/](frontend/), the
@@ -86,7 +90,7 @@ collection from the toolkit, then ask it about itself and run its query.
 ```
 
 A collection is identified by its handle, the manifest's `collection:` (`pigean` in these URLs), and
-responses return it as `id`. To create and publish a collection of your own with the `claims` CLI, see
+responses return it as `id`. To create and publish a collection of your own with the `odore` CLI, see
 [docs/creating-a-collection.md](docs/creating-a-collection.md).
 
 ```bash

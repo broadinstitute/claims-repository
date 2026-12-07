@@ -31,7 +31,7 @@ the same claims and the same challenge-query results, and then a second method
 | Collection identity | The **handle** (the manifest's `collection:`, such as `pigean`), decided 2026-11-17 by Chase: it is what a collection is addressed by and what claim ids depend on. A UUID, if one is ever added, is internal to the database and enters no id. A UUID-as-identity design was drafted before this decision and never built; the sections below describe the handle. |
 | Collection in DAPPER | Each release is a DAPPER `ResultCollection` record; the release id is its DAPPER id, and its `collection_key` holds the collection's handle. `ResultCollection` and `GeneSetCollection` both inherit from an abstract DAPPER `Collection` (members plus a version chain). |
 | Bringing data | Upload, an owner's Rows API, or a pointer to a data repository: a Croissant record, a DOI or DRS objects. All three snapshot bytes by sha256. |
-| Ids | DAPPER-ID-1 now, through dapper's own `dapper_identity` at the 0.2.1-a1 tag. No interim local-dev scheme. |
+| Ids | DAPPER-ID-1 now, through dapper's own `dapper_identity` at the vendored release (`vendor/dapper/VENDOR.json`; 0.3.1 today). No interim local-dev scheme. |
 | Methods per collection | One is the norm. More than one is allowed, but DAPPER documents it as usually an anti-pattern and the linter warns. |
 | Entity identifiers | Taken from the result files as-is (gene symbols today, HGNC ids if the files change). Nothing is hardcoded. |
 
@@ -93,7 +93,7 @@ collection: pigean                         # the handle: the collection's identi
 title: PIGEAN gene and gene-set associations
 owners: [dig-aggregator-pipeline]
 methods: [PIGEAN]
-dapper_profile: 0.2.1-a1
+dapper_profile: 0.3.1
 dimensions:
   trait:   { entity: Trait }            # resolved through the KPN trait registry
   library: { type: string }             # gene-set library, e.g. cfde-inc-v2
@@ -146,6 +146,16 @@ datasets:
       - { role: gene_stats,     file: dapper:File.<gene_stats> }   # File: sha256, size, location
       - { role: gene_set_stats, file: dapper:File.<gene_set_stats> }
       - { role: membership,     file: dapper:File.<membership> }
+```
+
+A manifest may also list the collection's documentation pages, markdown files
+in its directory, which are pushed on their own and are not part of the
+minting section (no claim id depends on them; [Collection docs](collection-docs.md)):
+
+```yaml
+docs:
+  - {page: guide, title: PIGEAN results guide, path: docs/guide.md}
+  - {page: agents, title: Using PIGEAN from an AI agent, path: docs/agents.md}
 ```
 
 A JSON Schema validates the manifest and templates. DAPPER's linter validates
@@ -320,11 +330,19 @@ Every collection describes itself from its manifest, so the docs can't drift
 from what runs:
 
 - `GET /v1/collections`: `id` (the handle), title, methods,
-  current release, dataset count.
+  current release, dataset count, `state` (`published`, or `open` for an
+  object collection whose only releases are open) and `organization`
+  (`{key, name}`, or null for a legacy collection; [Organizations](organizations.md)),
+  `stars` and `query_runs_7d` ([Stars and trending](#stars-and-trending)).
+  `?sort=trending|stars|recent|name` orders the list (default: by handle).
 - `GET /v1/collections/{c}`: releases; datasets with their dimension values
   and labels (which traits are covered); row and edge kinds; metrics with
   meaning, scale and direction; claim templates; row counts and claims
-  minted.
+  minted; its `organization`, `stars` and `query_runs_7d`.
+- `GET /v1/collections/trending?days=7&limit=6`: the collections used most
+  lately (below).
+- `GET /v1/collections/{c}/docs` and `/docs/{page}`: the collection's
+  markdown pages ([Collection docs](collection-docs.md)).
 - `GET /v1/collections/{c}/queries`: each query's description, parameters
   and a runnable example call.
 - GraphQL `collections` and `collection(id)` return the same data. The
@@ -336,6 +354,29 @@ reference is the handle, and responses return it as `id`.
 This gives a person or an LLM agent one route: list collections, read a
 manifest, run a query. An MCP tool later is a thin wrapper over these three
 calls.
+
+### Stars and trending
+
+A signed-in user stars a collection on the site; the site's server calls the account API
+(`POST /v1/account/collections/{key}/star` and `.../unstar`, both idempotent, and `GET /v1/account/stars` for the
+user's own list, newest star first; [Organizations](organizations.md) describes how the site authenticates).
+Public routes show counts only, never who starred.
+
+`collection_activity_daily` (migration 015) keeps one row per collection and UTC day: `query_runs`, every
+successful runQuery (GraphQL `runQuery` and REST `POST /v1/collections/{c}/queries/{name}:run`, synchronous or
+`?async=true`; a GraphQL request with two `runQuery` fields counts two), and `new_stars`, every star given (a
+record only). A run is counted only when the whole request succeeded, after its own writes, in a
+short transaction of its own; a failure to count is logged and dropped, so counting never fails a query.
+
+`GET /v1/collections/trending?days=7&limit=6` (days 1 to 90, limit 1 to 50) sums the query runs over the window,
+today and the `days - 1` days before it, counts as new stars the stars that still stand and were given in the
+window (so they never exceed a collection's stars: starring, unstarring and starring again counts once), scores each listed collection `query_runs + 5 x new_stars`, and returns the highest
+first (ties: more stars, then the handle), leaving out collections that score 0:
+`{window_days, collections: [{key, title, kind, organization, stars, query_runs, new_stars, score}]}`.
+`GET /v1/collections?sort=` orders the full list: `trending` (the same score over 7 days; collections with none
+last), `stars`, `recent` (latest release published, or object release opened or closed), or `name` (title, case
+ignored); an unknown value is a 400. The route `/v1/collections/trending` is declared before
+`/v1/collections/{c}`, so no collection can be read under the handle `trending`.
 
 ## 8. Registration API
 
@@ -428,7 +469,7 @@ Open:
 Built, beside the PIGEAN path rather than replacing it:
 
 - **DAPPER-ID-1 minting** (`service/collections/identity.py`) through dapper's
-  own `dapper_identity.py`, vendored with its schema at the 0.2.1-a1 commit
+  own `dapper_identity.py`, vendored with its schema at a pinned release (0.3.1 today)
   (`vendor/dapper`, refreshed by `scripts/vendor_dapper.py`). It reproduces
   dapper's frozen test vectors, and it refuses fields that are not slots of the
   class, so a typo can't silently drop out of an id.
@@ -511,7 +552,7 @@ Not built yet:
   and primary concept) and `mappings/<dimension>.sssom.tsv` (cross-references)
   are its whole vocabulary: publishing and queries read nothing else, and
   `dimensionValues` serves them. `resolve: kpn-traits` and GraphQL `phenotype`
-  are gone; `claims vocab check --write-template` writes the files from a
+  are gone; `odore vocab check --write-template` writes the files from a
   kpn-data-models trait release. (The `entities`/`kpn_traits` sketches above
   predate this.)
 - **Removing the rest of the PIGEAN path.** The GraphQL fields are gone
@@ -522,8 +563,10 @@ Not built yet:
 
 ## 13. Object collections: releases built from deposits (2026-11-18)
 
-REVEAL will keep no scientific objects of its own. Its job results are
-deposited with no collection (§ inputs-and-outputs 4.5), and its catalogs
+REVEAL will keep no scientific objects of its own. Its job results were
+deposited with no collection (§ inputs-and-outputs 4.5); since 2026-12-06
+every deposit names a collection ([Prefixes](prefixes.md)), so they need one
+too. Its catalogs
 (DisMech gaps, EAGGL factors, CFDE gene sets, traits, gnomAD constraint) are
 deposited once per upstream release into collections, so that named queries
 can read them.
@@ -563,10 +606,10 @@ link names) or `referenced_by` (objects of a class in the release whose link
 names the anchor), with a per-anchor limit. A condition whose variable is
 unset is dropped, so one template can take alternative parameters.
 
-**Life of a release.** `claims objects register` and `claims objects deposit`
-do all of this with a `claims login`, no database password and no key
+**Life of a release.** `odore objects register` and `odore objects deposit`
+do all of this with an `odore login`, no database password and no key
 ([Depositing objects](depositing-objects.md)).
-1. Register the definition from its directory: `claims objects register <dir>
+1. Register the definition from its directory: `odore objects register <dir>
    --api qa` (POST `/v1/publish/objects/{c}:register`), or
    `scripts/publish_collection.py <dir>` (no `--release`) on the database. It
    stores the manifest, query and vocabulary Files.
@@ -581,13 +624,13 @@ do all of this with a `claims login`, no database password and no key
    closed releases only.
 
 **Every deposit names its DAPPER version** (2026-11-28): the body carries
-`"dapper_version": "0.3.0-a1"`, required, and the service refuses (400) any
-version but the vendored one, naming the one it accepts. `claims objects
+`"dapper_version": "0.3.1"`, required, and the service refuses (400) any
+version but the vendored one, naming the one it accepts. `odore objects
 deposit` sends it. Documents written for an older version are converted first
 with DAPPER's `converter/migrate.py`, which is vendored with the schema.
 
 **A revision carries the release before it** (2026-11-28). Opening a release
-with `{"version": "2026.11.1", "carry_from": "2026.11.0"}` (CLI: `claims
+with `{"version": "2026.11.1", "carry_from": "2026.11.0"}` (CLI: `odore
 objects deposit ... --carry-from 2026.11.0`) starts it with every member of
 that closed release, copied inside the database in the same transaction as
 the open, each keeping its original deposit. Indexed fields are copied for

@@ -1,4 +1,4 @@
-"""`claims vocab check`: how a collection's values resolve to identifiers.
+"""`odore vocab check`: how a collection's values resolve to identifiers.
 
 - Dimension values (from the paths): through the collection's own mapping
   files, or not at all. A collection's vocabulary is written into its own
@@ -206,7 +206,7 @@ def write_vocabulary(mapping_path: Path, xrefs_path: Path | None, keys: list[str
     source = f" from {release.label}" if release else ""
     _write_tsv(mapping_path, [
         "key -> id (a CURIE) and label, and what the id means (category, trait_type, primary concept).",
-        f"Written by `claims vocab check --write-template`{source}. Rows with an empty id stay unmapped;",
+        f"Written by `odore vocab check --write-template`{source}. Rows with an empty id stay unmapped;",
         "suggested_* columns are hints: copy one into id only if it is right. This file is the collection's",
         "own vocabulary for the dimension: the service reads nothing else."], MAPPING_COLUMNS,
         sorted(rows.values(), key=lambda r: r["key"]))
@@ -220,7 +220,7 @@ def write_vocabulary(mapping_path: Path, xrefs_path: Path | None, keys: list[str
         counts["malformed"] = [(t, x) for t, x in release.malformed if t in ids] if release else []
         _write_tsv(xrefs_path, [
             "Cross-references of the mapped ids to other vocabularies (SSSOM columns).",
-            f"Written by `claims vocab check --write-template`{source}; rows for ids the release does not know are kept."],
+            f"Written by `odore vocab check --write-template`{source}; rows for ids the release does not know are kept."],
             XREF_COLUMNS, kept + fresh)
         counts["xrefs"] = len(kept) + len(fresh)
     return counts

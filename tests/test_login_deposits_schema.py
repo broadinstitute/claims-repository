@@ -1,4 +1,4 @@
-"""012_login_deposits: a deposit or an object release made by a `claims login` has no key id. The MySQL
+"""012_login_deposits: a deposit or an object release made by an `odore login` has no key id. The MySQL
 migration is additive (one effect per statement, the key columns only made nullable); a local SQLite file made
 before it is rebuilt in place on connect, keeping every row."""
 from __future__ import annotations

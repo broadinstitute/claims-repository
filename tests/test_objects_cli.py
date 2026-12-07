@@ -1,5 +1,5 @@
-"""`claims objects`: register an object collection and deposit DAPPER documents into its releases with a
-`claims login`, against a real server thread (docs/depositing-objects.md)."""
+"""`odore objects`: register an object collection and deposit DAPPER documents into its releases with a
+`odore login`, against a real server thread (docs/depositing-objects.md)."""
 from __future__ import annotations
 
 import csv
@@ -14,8 +14,8 @@ import pytest
 import uvicorn
 import yaml
 
-from claims_cli import main as cli
-from claims_cli import objects as objects_cli
+from odore_cli import main as cli
+from odore_cli import objects as objects_cli
 from service import db as service_db
 from service import device_login
 from service.app import app
@@ -26,7 +26,7 @@ MANIFEST = """collection: cli-genesets
 kind: objects
 title: Gene sets deposited from the CLI
 methods: [tests]
-dapper_profile: 0.3.0-a1
+dapper_profile: 0.3.1
 object_kinds:
   GeneSet:
     fields:
@@ -69,7 +69,7 @@ def api(server_db):
 def token(server_db):
     con = service_db.connect()
     try:
-        started = device_login.start(con, "claims-cli/1", "test-runner", "34.1.2.3")
+        started = device_login.start(con, "odore-cli/1", "test-runner", "34.1.2.3")
         con.commit()
         with con:
             assert device_login.decide(con, device_login.normalize_user_code(started["user_code"]), PUBLISHER, True)
@@ -116,7 +116,7 @@ def _documents(root: Path, n: int, c2m2: bool = True) -> list[str]:
     `prefixes` map, an `id`, and C2M2 file records the repository's profile does not take."""
     rels = []
     for i in range(n):
-        doc = {"id": f"urn:doc:{i}", "prefixes": {"dapper": "https://w3id.org/dapper/"},
+        doc = {"id": f"urn:doc:{i}", "prefixes": {"HGNC.SYMBOL": "https://identifiers.org/hgnc.symbol:"},
                "gene_set_collections": [GSC], "gene_sets": [_gene_set(f"SET_{i}_{j}") for j in range(3)]}
         if c2m2:
             doc["c2m2_files"] = [{"id": f"c2m2:{i}:{k}"} for k in range(2)]
@@ -147,11 +147,14 @@ def test_register_deposit_resume_and_close(api, tmp_path, capsys):
     assert "opened       cli-genesets 2026.11.0" in out
     assert "deposited    2 document(s) in 2 part(s)" in out and "8 objects, 0 edges" in out
     assert "skipped c2m2_files: 4" in out and "stays open" in out
-    state = tmp_path / "cache" / "claims" / "objects" / "cli-genesets-2026.11.0.sent"
+    state = tmp_path / "cache" / "odore" / "objects" / "cli-genesets-2026.11.0.sent"
     lines = state.read_text().splitlines()
-    assert lines[0] == f"# claims objects deposit {api} cli-genesets 2026.11.0 from={source} skip=c2m2_files"
+    assert lines[0] == f"# odore objects deposit {api} cli-genesets 2026.11.0 from={source} skip=c2m2_files"
     assert sorted(lines[1:]) == rels[:2]
     assert _deposits("cli-genesets") == 2
+    # The documents' prefixes went with each part and are now the collection's (docs/prefixes.md).
+    assert _rows("SELECT prefix, expansion FROM collection_prefixes WHERE collection_key = 'cli-genesets'") == [
+        {"prefix": "HGNC.SYMBOL", "expansion": "https://identifiers.org/hgnc.symbol:"}]
 
     # Resumed: the same trial again sends nothing new.
     claims("objects", "deposit", col, "2026.11.0", "--api", api, "--from", source, "--skip-group", "c2m2_files",
@@ -207,7 +210,7 @@ def test_a_group_the_service_cannot_verify_stops_the_run(api, tmp_path, capsys):
     with pytest.raises(SystemExit) as stopped:
         claims("objects", "deposit", col, "1", "--api", api, "--from", source)
     assert "was refused (400: 'c2m2:0:0' is not a DAPPER-ID-1 identifier" in str(stopped.value)
-    state = tmp_path / "cache" / "claims" / "objects" / "cli-no-skip-1.sent"
+    state = tmp_path / "cache" / "odore" / "objects" / "cli-no-skip-1.sent"
     assert state.read_text().splitlines()[1:] == []
 
 
@@ -220,7 +223,7 @@ def test_a_changed_definition_stops_deposit_until_replaced(api, tmp_path, capsys
     _documents(source, 1, c2m2=False)
     with pytest.raises(SystemExit) as stopped:
         claims("objects", "deposit", col, "1", "--api", api, "--from", source)
-    assert "claims objects register --replace" in str(stopped.value)
+    assert "odore objects register --replace" in str(stopped.value)
     assert _deposits("cli-changed") == 0
     claims("objects", "register", col, "--api", api, "--replace")
     assert "replaced     cli-changed" in capsys.readouterr().out
@@ -293,7 +296,7 @@ def test_a_state_file_of_another_deposit_is_refused(api, tmp_path):
     source = tmp_path / "release"
     _documents(source, 1, c2m2=False)
     state = tmp_path / "trial.sent"
-    state.write_text("# claims objects deposit http://127.0.0.1:1 cli-state 1\n" + "x\n")
+    state.write_text("# odore objects deposit http://127.0.0.1:1 cli-state 1\n" + "x\n")
     with pytest.raises(SystemExit) as stopped:
         claims("objects", "deposit", col, "1", "--api", api, "--from", source, "--state-file", state)
     assert "is the state of another deposit" in str(stopped.value)
@@ -403,3 +406,30 @@ def test_part_mb_makes_smaller_parts(api, tmp_path, capsys):
     claims("objects", "deposit", col, "1", "--api", api, "--from", source, "--part-mb", "0.05",
            "--state-file", tmp_path / "p.sent")
     assert "deposited    1 document(s)" in capsys.readouterr().out
+
+
+def test_register_sends_the_docs_and_collection_docs_pushes_them(api, tmp_path, capsys):
+    """`odore objects register` sends the pages collection.yaml lists (docs/collection-docs.md), in the user's
+    personal organization; `odore collection docs` sends them again on their own; `odore whoami` lists the
+    organization."""
+    import httpx
+
+    root = tmp_path / "docs-demo"
+    shutil.copytree(Path(__file__).resolve().parent / "fixtures" / "collections" / "docs-demo", root)
+    claims("objects", "register", root, "--api", api)
+    out = capsys.readouterr().out
+    assert "registered   docs-demo at" in out and "organization cli-depositor" in out
+    assert "docs         docs-demo: 2 page(s), 2 changed: guide, agents" in out
+    listed = httpx.get(f"{api}/v1/collections/docs-demo/docs").json()
+    assert [p["page"] for p in listed["pages"]] == ["guide", "agents"]
+    claims("collection", "docs", root, "--api", api)
+    assert "docs         docs-demo: 2 page(s), 0 changed" in capsys.readouterr().out
+    (root / "docs" / "guide.md").write_text("# Guide, revised\n")
+    claims("collection", "docs", root, "--api", api, "--org", "cli-depositor")
+    assert "1 changed: guide" in capsys.readouterr().out
+    assert httpx.get(f"{api}/v1/collections/docs-demo/docs/guide").json()["markdown"] == "# Guide, revised\n"
+    # Another organization than the collection's is refused, with the service's message.
+    with pytest.raises(SystemExit, match="409"):
+        claims("collection", "docs", root, "--api", api, "--org", "someone-else")
+    claims("whoami", "--api", api)
+    assert "organizations: cli-depositor (personal, owner)" in capsys.readouterr().out

@@ -151,6 +151,11 @@ def test_object_manifests_are_checked_against_dapper(tmp_path):
 
 # --- grants, open, parts, close ----------------------------------------------------------------------------
 
+def _stored(served: dict) -> dict:
+    """A document as GET /v1/objects/{id} serves it, without its presentation-only members (docs/prefixes.md)."""
+    return {k: v for k, v in served.items() if k not in ("collections", "links", "links_by_collection")}
+
+
 def test_a_registered_collection_without_a_closed_release_breaks_nothing(registered, monkeypatch):
     """Between registration and its first close, a collection is listed nowhere and serves no queries, and
     every discovery and console page still answers."""
@@ -158,14 +163,17 @@ def test_a_registered_collection_without_a_closed_release_breaks_nothing(registe
     anonymous = TestClient(app)
     assert all(c["id"] != "catalog-test" for c in client.get("/v1/collections").json()["collections"])
     assert all(q["collection"] != "catalog-test" for q in client.get("/v1/queries").json()["queries"])
-    assert client.get("/v1/collections/catalog-test").status_code == 404
+    # Described from its definition (docs/prefixes.md): no closed release, its prefixes.
+    described = client.get("/v1/collections/catalog-test")
+    assert described.status_code == 200 and described.json()["release"] is None, described.text
+    assert described.json()["title"] and described.json()["prefixes"] == {}
     assert _run("gaps-by-disease", {"disease": "CAD"}).status_code == 404
     for path in ("overview", "collections"):
         assert anonymous.get(f"/v1/admin/api/{path}", headers=token("admin_read")).status_code == 200, path
     assert anonymous.get("/v1/admin/api/collections/catalog-test", headers=token("admin_read")).status_code in (200, 404)
 
 
-def test_a_key_needs_a_grant_for_a_collection_but_not_for_a_plain_deposit(registered, depositor):
+def test_a_key_needs_a_grant_for_a_collection_and_every_deposit_names_one(registered, depositor):
     con = _con()
     try:
         with con:
@@ -175,8 +183,9 @@ def test_a_key_needs_a_grant_for_a_collection_but_not_for_a_plain_deposit(regist
     refused = client.post("/v1/collections/catalog-test/releases", json={"version": "2026.10.0"})
     assert refused.status_code == 403 and "grant it in the admin console" in refused.json()["detail"]
     node = _mint("Proposition", statement="a plain deposit needs no grant")
-    plain = client.post("/v1/deposits", json={"objects": [node]})
-    assert plain.status_code == 200 and plain.json()["collection"] is None
+    # `client.request` bypasses the suite's default collection: a deposit naming none is refused.
+    plain = client.request("POST", "/v1/deposits", json={"objects": [node], "dapper_version": cidn.DAPPER_VERSION})
+    assert plain.status_code == 400 and "every object belongs to a collection" in plain.json()["detail"]
     into = client.post("/v1/deposits", json={"objects": [node], "collection": "catalog-test", "release": "2026.10.0"})
     assert into.status_code == 403
 
@@ -195,7 +204,7 @@ def test_a_two_part_release_is_readable_through_a_named_query(closed):
     assert [r["id"] for r in by_key["rows"]] == [GAP_A["id"], GAP_B["id"]] == [r["id"] for r in by_iri["rows"]]
     row = by_key["rows"][0]
     assert row["class"] == "KnowledgeGap" and row["fields"]["name"] == "A: CAD contexts"
-    assert row["object"] == client.get(f"/v1/objects/{GAP_A['id']}").json()  # served as stored, ids unchanged
+    assert row["object"] == _stored(client.get(f"/v1/objects/{GAP_A['id']}").json())  # as stored, ids unchanged
     assert by_key["release"]["id"] == status["release_id"] and by_key["release"]["version"] == "2026.11.0"
 
     anchors = _run("gap-with-anchors", {"gap": GAP_B["id"]}).json()["rows"]
@@ -232,15 +241,18 @@ def test_resending_a_part_is_safe_and_a_closed_release_takes_no_more(closed):
     assert _run("gaps-by-disease", {"disease": "CAD"}).json()["release"]["version"] == "2026.11.0"
 
 
-def test_a_later_plain_deposit_of_a_catalog_object_is_unchanged(closed):
+def test_a_later_deposit_of_a_catalog_object_into_another_collection_is_unchanged(closed):
     receipt = _deposit({"knowledge_gaps": [GAP_A]})
     assert receipt.status_code == 200, receipt.text
     body = receipt.json()
     [outcome] = body["deposited"]
     assert outcome["id"] == GAP_A["id"] and outcome["status"] == "exists"
     assert outcome.get("stored_differs", False) is False and body["unresolved_references"] == []
-    assert body["collection"] is None
-    assert client.get(f"/v1/deposits/{body['deposit_id']}").json()["collection"] is None
+    assert body["collection"]["key"] == "test-deposits"
+    assert client.get(f"/v1/deposits/{body['deposit_id']}").json()["collection"]["key"] == "test-deposits"
+    # The object is now in two collections; both are reported, and nothing is refused.
+    served = client.get(f"/v1/objects/{GAP_A['id']}").json()
+    assert {c["key"] for c in served["collections"]} == {"catalog-test", "test-deposits"}
 
 
 def test_deposits_report_their_collection_and_release(closed):
@@ -249,7 +261,7 @@ def test_deposits_report_their_collection_and_release(closed):
     assert got["collection"] == {"key": "catalog-test", "release": "2026.11.0",
                                  "release_id": closed["closed"]["release_id"], "state": "closed"}
     listed = client.get("/v1/deposits", params={"object": GAP_A["id"]}).json()["deposits"]
-    assert {d["collection"]["key"] if d["collection"] else None for d in listed} >= {"catalog-test", None}
+    assert {d["collection"]["key"] for d in listed} >= {"catalog-test", "test-deposits"}
 
 
 # --- discovery ---------------------------------------------------------------------------------------------
@@ -292,7 +304,7 @@ def test_batch_get_returns_found_documents_and_missing_ids(closed):
     missing = "dapper:Mechanism." + "Z" * 32
     got = client.post("/v1/objects:batchGet", json={"ids": [GAP_A["id"], MECH["id"], missing, GAP_A["id"]]}).json()
     assert list(got["objects"]) == [GAP_A["id"], MECH["id"]] and got["missing"] == [missing]
-    assert got["objects"][GAP_A["id"]] == client.get(f"/v1/objects/{GAP_A['id']}").json()
+    assert got["objects"][GAP_A["id"]] == _stored(client.get(f"/v1/objects/{GAP_A['id']}").json())
     too_many = client.post("/v1/objects:batchGet", json={"ids": [f"dapper:Mechanism.{i:032d}" for i in range(501)]})
     assert too_many.status_code == 400 and "at most 500" in too_many.json()["detail"]
     assert client.post("/v1/objects:batchGet", json={"ids": "x"}).status_code == 400

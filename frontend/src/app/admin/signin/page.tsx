@@ -17,7 +17,7 @@ const MESSAGES: Record<string, string> = {
 
 export default async function SignInPage({ searchParams }: { searchParams: Promise<{ error?: string; next?: string }> }) {
   const { error, next: wanted } = await searchParams;
-  // Where to go after signing in, such as a CLI sign-in's /admin/device?code=... link. Console paths only.
+  // Where to go after signing in: a console path only.
   const next = safeNext(wanted);
   const access = await adminAccess();
   if (access.allowed) redirect(next);

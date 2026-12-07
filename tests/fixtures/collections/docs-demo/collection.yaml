@@ -1,0 +1,14 @@
+# A small object collection with docs pages (docs/collection-docs.md), for the docs tests
+# (tests/test_collection_docs.py). Its pages are markdown files in this directory, listed under `docs:`.
+collection: docs-demo
+kind: objects
+title: Docs demo collection
+description: >-
+  An object collection that carries two documentation pages, to test pushing and serving a collection's docs.
+owners: [tests]
+methods: [deposit]
+dapper_profile: 0.3.1
+
+docs:
+  - {page: guide, title: Docs demo guide, path: docs/guide.md}
+  - {page: agents, title: Using the docs demo from an AI agent, path: docs/agents.md}

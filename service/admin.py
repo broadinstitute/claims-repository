@@ -14,7 +14,11 @@ there is no SQL editor. The object browser (/objects, /deposits, /accounts)
 shows every stored object of any class exactly as stored, what it references
 and what references it, the deposited edges that touch it and the deposits
 that carried it; a ScientificAccount is also served assembled with its
-question, claims, propositions, evidence and quoted files.
+question, claims, propositions, evidence and quoted files. Collection membership
+(docs/prefixes.md): the overview counts objects in several collections and
+uncollected ones, /objects/in-several-collections lists the former, and
+/prefix-disagreements reports prefixes collections declare differently and the
+objects they share that use one.
 
 What writes: the console's sign-in audit (POST /auth-events, purpose
 auth_event), and collection registration (POST /registration/jobs, purpose
@@ -50,6 +54,7 @@ from . import admin_gateway as gateway
 from . import api_keys
 from . import device_login
 from . import db
+from . import prefixes as pfx
 from . import telemetry
 from .collections import engine as cengine
 from .collections import identity as cidn
@@ -206,6 +211,10 @@ def _overview(con) -> dict:
                  "minted": per_day.get((since + timedelta(days=i)).isoformat(), 0)} for i in range(30)]
     release = con.execute("SELECT * FROM kpn_trait_release WHERE release_key = 'current'").fetchone()
     trait_count = con.execute("SELECT COUNT(*) AS n FROM kpn_traits").fetchone()["n"]
+    # Collection membership (docs/prefixes.md): objects several collections hold (allowed, tracked), and objects
+    # deposited before every deposit named a collection that no collection holds yet.
+    several = con.execute(f"SELECT COUNT(*) AS n FROM ({pfx.several_collections_sql()}) s").fetchone()["n"]
+    uncollected_objects = con.execute(f"SELECT COUNT(*) AS n FROM ({pfx.UNCOLLECTED_SQL}) u").fetchone()["n"]
     tele = telemetry.snapshot()
     return {
         "asOf": _ts(datetime.now(timezone.utc)),
@@ -219,6 +228,8 @@ def _overview(con) -> dict:
         },
         "collections": _summaries(con),
         "objectsByClass": by_class,
+        "objectsInSeveralCollections": int(several),
+        "objectsUncollected": int(uncollected_objects),
         "mintTimeline": timeline,
         "traitRegistry": None if release is None else {
             "version": release["version"], "commit": release["commit_sha"],
@@ -883,7 +894,35 @@ def _object_detail(con, object_id) -> dict | None:
         "edges": [{**e, "subjectSummary": known.get(e["subject"]), "objectSummary": known.get(e["object"])} for e in edges],
         "deposits": _deposits_of(con, object_id),
         "resolverUrl": core._resolver_url(object_id) if row is not None else None,
+        **_object_collections(con, object_id, doc),
     }
+
+
+def _object_collections(con, object_id, doc) -> dict:
+    """The collection releases holding an object, and the prefixes they disagree on that it uses."""
+    held = pfx.memberships(con, [object_id])[object_id]
+    keys = sorted({m["key"] for m in held})
+    found = []
+    if doc is not None and len(keys) > 1:
+        _plain, _split, found = pfx.links(_class_name(object_id, doc), doc, keys, pfx.declared_many(con, keys),
+                                          _core()._resolver_url)
+    return {"collections": held, "prefixDisagreements": found}
+
+
+def _several_collections(con, page, page_size) -> dict:
+    """Objects more than one collection holds, a page at a time, with the collection releases holding each."""
+    sql = pfx.several_collections_sql()
+    total = con.execute(f"SELECT COUNT(*) AS n FROM ({sql}) s").fetchone()["n"]
+    ids = [r["object_id"] for r in con.execute(f"{sql} ORDER BY object_id LIMIT ? OFFSET ?",
+                                               (page_size, (page - 1) * page_size)).fetchall()]
+    held = pfx.memberships(con, ids)
+    known = _summaries_of(con, ids)
+    return {"total": int(total), "page": page, "pageSize": page_size,
+            "rows": [{**known[i], "collections": held[i]} for i in ids]}
+
+
+def _prefix_disagreements(con, limit) -> dict:
+    return pfx.disagreements(con, _core()._resolver_url, limit)
 
 
 def _deposit_list(con, page, page_size) -> dict:
@@ -1099,6 +1138,21 @@ async def object_classes(_: dict = Depends(gateway.require_admin)):
     return _json(await _read(_object_classes))
 
 
+@router.get("/objects/in-several-collections")
+async def objects_in_several_collections(_: dict = Depends(gateway.require_admin),
+                                         page: int = Query(1, ge=1, le=100_000),
+                                         page_size: int = Query(25, ge=1, le=100)):
+    """Objects held by more than one collection (allowed; tracked here), with the collection releases holding each."""
+    return _json(await _read(_several_collections, page, page_size))
+
+
+@router.get("/prefix-disagreements")
+async def prefix_disagreements(_: dict = Depends(gateway.require_admin), limit: int = Query(5000, ge=1, le=50_000)):
+    """Prefixes collections declare with different expansions, and the objects held by two such collections that
+    use one: each with the CURIEs and every collection's expansion. Reported, never refused (docs/prefixes.md)."""
+    return _json(await _read(_prefix_disagreements, limit))
+
+
 @router.get("/objects")
 async def objects(
     _: dict = Depends(gateway.require_admin),
@@ -1290,7 +1344,7 @@ async def keys_revoke(key_id: str, admin: dict = Depends(gateway.require_admin_w
 def _user_code(raw: str) -> str:
     code = device_login.normalize_user_code(raw)
     if code is None:
-        raise HTTPException(status_code=404, detail="No sign-in is waiting with this code. Check it, or run `claims login` again.")
+        raise HTTPException(status_code=404, detail="No sign-in is waiting with this code. Check it, or run `odore login` again.")
     return code
 
 
@@ -1306,8 +1360,11 @@ async def device_request(user_code: str, _: dict = Depends(gateway.require_devic
 
 
 def _decide(user_code: str, email: str, approve: bool) -> dict:
+    from . import orgs
+
     con = db.connect()
     try:
+        orgs.ensure_user(con, email)  # a user row and personal organization, as an account approval makes
         with con:
             decided = device_login.decide(con, user_code, email, approve)
     finally:

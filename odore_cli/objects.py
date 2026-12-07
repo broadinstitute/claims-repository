@@ -1,19 +1,22 @@
-"""claims objects: put a list of DAPPER objects into an object collection (kind: objects) of a deployed service,
-signed in with `claims login` (docs/depositing-objects.md).
+"""odore objects: put a list of DAPPER objects into an object collection (kind: objects) of a deployed service,
+signed in with `odore login` (docs/depositing-objects.md).
 
-    claims objects register <collection dir> --api qa [--replace]
-    claims objects deposit  <collection dir> <version> --api qa --from <dir | s3://prefix/>
+    odore objects register <collection dir> --api qa [--replace] [--org KEY]
+    odore objects deposit  <collection dir> <version> --api qa --from <dir | s3://prefix/> [--org KEY]
                             [--manifest <tsv> --role provenance] [--skip-group c2m2_files ...]
                             [--state-file PATH] [--workers 4] [--limit N] [--close] [--workdir DIR]
-    claims objects close    <collection dir> <version> --api qa
-    claims objects status   <collection dir> <version> --api qa
+    odore objects close    <collection dir> <version> --api qa
+    odore objects status   <collection dir> <version> --api qa
 
-`register` sends the collection's definition (manifest, query templates, vocabulary files). `deposit` registers it
+`register` sends the collection's definition (manifest, query templates, vocabulary files), then its docs pages when
+collection.yaml lists any (docs/collection-docs.md). A new collection is created in the organization --org names,
+default your personal one; after that, any member of its organization may register, deposit, open and close
+(docs/organizations.md). `deposit` registers it
 when it is not registered yet (and stops when another definition is), opens the release (opening an open release
 changes nothing), then sends each selected DAPPER document as deposits into it, in parts within the service's
 limits (1,000 objects, 5,000 edges, 16 MB). A document is recorded in the state file once all its parts are in,
 and a resent part changes nothing, so a run that stops is resumed by running the same command again. The release
-is closed only with --close (or `claims objects close`): it then becomes the collection's current release.
+is closed only with --close (or `odore objects close`): it then becomes the collection's current release.
 """
 from __future__ import annotations
 
@@ -35,6 +38,7 @@ import re
 import yaml
 
 from . import auth
+from . import docs as docs_cli
 
 # The DAPPER release this checkout validates and mints against (vendor/dapper); every deposit names it.
 DAPPER_VERSION = re.search(r"(?m)^version:\s*(\S+)", (Path(__file__).resolve().parent.parent / "vendor" / "dapper"
@@ -48,7 +52,7 @@ RETRIES = 6
 TIMEOUT = 600
 PROGRESS_EVERY = 200   # documents between progress lines (and at least every PROGRESS_SECONDS)
 PROGRESS_SECONDS = 60
-STATE_HEADER = "# claims objects deposit"
+STATE_HEADER = "# odore objects deposit"
 
 try:
     Loader = yaml.CSafeLoader
@@ -97,8 +101,8 @@ class Api:
                 detail = answer.get("detail") if isinstance(answer, dict) else None
                 if exc.code == 401:
                     how = ("the deposit key is not valid (unknown or revoked); check it" if self.key else
-                           f"the token for {self.base} is expired or revoked. Run `claims login --api {self.base}`")
-                    sys.exit(f"claims: {how}, then the same command again.")
+                           f"the token for {self.base} is expired or revoked. Run `odore login --api {self.base}`")
+                    sys.exit(f"odore: {how}, then the same command again.")
                 if exc.code < 500:
                     return exc.code, answer if isinstance(answer, dict) else {}
                 if attempt == RETRIES:
@@ -107,7 +111,7 @@ class Api:
                 retry_after = exc.headers.get("Retry-After") if exc.headers else None
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 if attempt == RETRIES:
-                    sys.exit(f"claims: cannot reach {self.base}: {getattr(exc, 'reason', exc)}")
+                    sys.exit(f"odore: cannot reach {self.base}: {getattr(exc, 'reason', exc)}")
                 reason, retry_after = str(getattr(exc, "reason", exc)), None
             wait = min(60, 5 * 2 ** (attempt - 1))
             if retry_after and retry_after.isdigit():
@@ -136,7 +140,7 @@ def _login(args) -> Api:
     base = _api_base(args)
     token = auth.token_for(base)
     if not token:
-        sys.exit(f"claims: not signed in to {base}. Run `claims login --api {base}` first.")
+        sys.exit(f"odore: not signed in to {base}. Run `odore login --api {base}` first.")
     return Api(base, token=token)
 
 
@@ -145,7 +149,7 @@ def _writer(args) -> Api:
     if args.key_env:
         key = os.environ.get(args.key_env)
         if not key:
-            sys.exit(f"claims: {args.key_env} is not set (--key-env names the variable holding a deposit key)")
+            sys.exit(f"odore: {args.key_env} is not set (--key-env names the variable holding a deposit key)")
         return Api(_api_base(args), key=key)
     return _login(args)
 
@@ -157,7 +161,7 @@ def _q(value: str) -> str:
 # --- the collection -------------------------------------------------------------------------------------------
 
 def _collection(path: str):
-    """The collection directory, checked as `claims collection validate` checks it; it must be an object
+    """The collection directory, checked as `odore collection validate` checks it; it must be an object
     collection."""
     from service.collections.manifest import ManifestError, load_collection
 
@@ -166,7 +170,7 @@ def _collection(path: str):
     except ManifestError as exc:
         sys.exit(f"invalid: {exc}")
     if not col.is_objects:
-        sys.exit(f"claims: {col.key} is a file collection; publish it with `claims release publish --api`")
+        sys.exit(f"odore: {col.key} is a file collection; publish it with `odore release publish --api`")
     return col
 
 
@@ -180,22 +184,24 @@ def _definition(col) -> dict:
     try:
         files = collection_files(col)
     except PublishError as exc:
-        sys.exit(f"claims: {exc}")
+        sys.exit(f"odore: {exc}")
     commit, dirty, _ = _git_info(col.manifest.path)
     return {"files": files, "prefix": repository_prefix(col),
             "git_commit": f"{commit}{'-dirty' if dirty else ''}" if commit else None}
 
 
-def _register(api: Api, col, replace: bool = False) -> dict:
+def _register(api: Api, col, replace: bool = False, org: str | None = None) -> dict:
     body = _definition(col)
+    if org:
+        body["organization"] = org
     if body["git_commit"] is None or body["git_commit"].endswith("-dirty"):
         print(f"warning      {col.key} is {'not in git' if body['git_commit'] is None else 'uncommitted'}: the "
               "definition is registered as it is on disk", flush=True)
     status, answer = api.send("POST", f"/v1/publish/objects/{_q(col.key)}:register", {**body, "replace": replace})
-    if status == 409:
+    if status in (403, 409):
         sys.exit(f"refused      {col.key}: {_detail(answer)}")
     if status >= 400:
-        sys.exit(f"claims: registering {col.key} failed ({status}): {_detail(answer)}")
+        sys.exit(f"odore: registering {col.key} failed ({status}): {_detail(answer)}")
     return answer
 
 
@@ -205,23 +211,26 @@ def _exit_on_refusal(fn):
         try:
             return fn(args)
         except Refused as exc:
-            sys.exit(f"claims: the service failed ({exc.status}): {exc.detail}. Run the same command again later.")
+            sys.exit(f"odore: the service failed ({exc.status}): {exc.detail}. Run the same command again later.")
     return run
 
 
 def cmd_register(args) -> None:
     col = _collection(args.collection)
     api = _login(args)
-    answer = _register(api, col, args.replace)
+    answer = _register(api, col, args.replace, args.org)
     print(f"{answer['status']:<12} {col.key} at {api.base}: queries {', '.join(answer['queries']) or 'none'}, "
-          f"{answer['files']} file(s), commit {answer.get('git_commit') or '-'}")
+          f"{answer['files']} file(s), commit {answer.get('git_commit') or '-'}"
+          + (f", organization {answer['organization']}" if answer.get("organization") else ""))
+    docs_cli.send_if_listed(api.base, api.token, col, args.org)
 
 
 # --- documents -------------------------------------------------------------------------------------------------
 
 def parts(document: dict, skip: set[str], max_bytes: int | None = None):
     """A document's node and edge groups as deposits within the limits: ({group: [items]}, objects, edges) each.
-    Skipped: the groups named in `skip`, `prefixes` and `id`, and any value that is not a list. A deposit holds at
+    Skipped: the groups named in `skip`, `prefixes` and `id` (the caller sends `prefixes` with every part), and any
+    value that is not a list. A deposit holds at
     least one object, so a part that would hold edges only repeats the document's first object (not counted in
     the part's objects); depositing an object again changes nothing."""
     groups = [(g, items) for g, items in document.items()
@@ -267,9 +276,9 @@ def skipped_counts(document: dict, skip: set[str]) -> dict[str, int]:
 # --- where the documents are ----------------------------------------------------------------------------------
 
 def default_workdir() -> Path:
-    """Stable across runs, so the default state file resumes: $XDG_CACHE_HOME/claims/objects, else
-    ~/.cache/claims/objects."""
-    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "claims" / "objects"
+    """Stable across runs, so the default state file resumes: $XDG_CACHE_HOME/odore/objects, else
+    ~/.cache/odore/objects."""
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "odore" / "objects"
 
 
 def s3_sync(prefix: str, dest: Path, includes: list[str] | None) -> None:
@@ -285,7 +294,7 @@ def s3_sync(prefix: str, dest: Path, includes: list[str] | None) -> None:
             return
         if attempt < 4:
             time.sleep(5 * attempt)
-    sys.exit(f"claims: aws s3 sync {prefix} failed (exit {out.returncode}): {out.stderr.strip()[:500]}")
+    sys.exit(f"odore: aws s3 sync {prefix} failed (exit {out.returncode}): {out.stderr.strip()[:500]}")
 
 
 def s3_fetch(location: str, dest: Path) -> None:
@@ -295,7 +304,7 @@ def s3_fetch(location: str, dest: Path) -> None:
     try:
         fetch(location, dest)
     except SourceError as exc:
-        sys.exit(f"claims: {exc}")
+        sys.exit(f"odore: {exc}")
 
 
 def _mirror(prefix: str, workdir: Path) -> Path:
@@ -318,11 +327,11 @@ def _manifest_paths(args, source: str, root: Path, workdir: Path) -> list[str]:
     else:
         local = root / m
     if not local.is_file():
-        sys.exit(f"claims: no manifest at {m} (a local file, an s3:// URI, or a path under --from)")
+        sys.exit(f"odore: no manifest at {m} (a local file, an s3:// URI, or a path under --from)")
     with open(local, newline="") as fh:
         reader = csv.DictReader(fh, delimiter="\t")
         if "relative_path" not in (reader.fieldnames or []) or (args.role and "role" not in reader.fieldnames):
-            sys.exit(f"claims: {m} needs a relative_path column{' and a role column' if args.role else ''}")
+            sys.exit(f"odore: {m} needs a relative_path column{' and a role column' if args.role else ''}")
         rows = [r for r in reader if not args.role or r.get("role") == args.role]
     return sorted({r["relative_path"] for r in rows if r.get("relative_path")})
 
@@ -346,12 +355,12 @@ def select(args, workdir: Path) -> tuple[Path, list[str]]:
     else:
         root = Path(source).resolve()
         if not root.is_dir():
-            sys.exit(f"claims: --from {source} is not a directory or an s3:// prefix")
+            sys.exit(f"odore: --from {source} is not a directory or an s3:// prefix")
         paths = (_manifest_paths(args, source, root, workdir) if args.manifest
                  else sorted(str(p.relative_to(root)) for p in root.rglob("*.dapper.yaml")))
     missing = [p for p in paths if not (root / p).is_file()]
     if missing:
-        sys.exit(f"claims: {len(missing)} selected document(s) are not under {root}, e.g. {missing[0]}")
+        sys.exit(f"odore: {len(missing)} selected document(s) are not under {root}, e.g. {missing[0]}")
     return root, paths
 
 
@@ -370,7 +379,7 @@ class State:
         if path.exists():
             lines = path.read_text().splitlines()
             if not lines or lines[0] != self.header:
-                sys.exit(f"claims: {path} is the state of another deposit ({lines[0] if lines else 'empty'}); "
+                sys.exit(f"odore: {path} is the state of another deposit ({lines[0] if lines else 'empty'}); "
                          "name another with --state-file")
             self.done = {line.strip() for line in lines[1:] if line.strip()}
         else:
@@ -390,7 +399,7 @@ def _open(api: Api, key: str, version: str, carry_from: str | None = None) -> No
     body = {"version": version, **({"carry_from": carry_from} if carry_from else {})}
     status, answer = api.send("POST", f"/v1/collections/{_q(key)}/releases", body)
     if status not in (200, 201):
-        sys.exit(f"claims: cannot open {key} {version} ({status}): {_detail(answer)}")
+        sys.exit(f"odore: cannot open {key} {version} ({status}): {_detail(answer)}")
     carried = answer.get("carried_from") if isinstance(answer, dict) else None
     print(f"{'opened' if status == 201 else 'open':<12} {key} {version} at {api.base}"
           + (f", carrying {carried['objects']:,} members of {carried['version']}" if carried else ""), flush=True)
@@ -402,14 +411,14 @@ def _open(api: Api, key: str, version: str, carry_from: str | None = None) -> No
             print(f"copying    the carried members' fields ({rounds} rounds)", flush=True)
         status, answer = api.send("POST", f"/v1/collections/{_q(key)}/releases", body)
         if status != 200:
-            sys.exit(f"claims: copying the fields carried into {key} {version} failed ({status}): {_detail(answer)}")
+            sys.exit(f"odore: copying the fields carried into {key} {version} failed ({status}): {_detail(answer)}")
         carried = answer.get("carried_from")
 
 
 def _close(api: Api, key: str, version: str) -> dict:
     status, answer = api.send("POST", f"/v1/collections/{_q(key)}/releases/{_q(version)}:close")
     if status != 200:
-        sys.exit(f"claims: cannot close {key} {version} ({status}): {_detail(answer)}")
+        sys.exit(f"odore: cannot close {key} {version} ({status}): {_detail(answer)}")
     return answer
 
 
@@ -440,10 +449,14 @@ def _send_document(api: Api, key: str, version: str, root: Path, rel: str, skip:
         split = list(parts(document, skip, max_bytes))
     except ValueError as exc:
         raise Refused(0, f"{rel}: {exc}")
+    # The document's prefixes go with every part: the collection keeps each prefix once, and declaring it again
+    # with the same expansion changes nothing (docs/prefixes.md).
+    prefixes = document.get("prefixes") if isinstance(document.get("prefixes"), dict) else None
     for part, objects, edges in split:
         if stop.is_set():
             raise Refused(0, "stopped")
-        _status, receipt = api.ok("POST", "/v1/deposits", {"collection": key, "release": version, "document": part,
+        sent = {"prefixes": prefixes, **part} if prefixes else part
+        _status, receipt = api.ok("POST", "/v1/deposits", {"collection": key, "release": version, "document": sent,
                                                            "dapper_version": DAPPER_VERSION})
         out["parts"] += 1
         out["objects"] += objects
@@ -457,11 +470,12 @@ def cmd_deposit(args) -> None:
     key, version = col.key, args.version
     api = _writer(args)
     if api.token:
-        answer = _register(api, col)
+        answer = _register(api, col, org=args.org)
         print(f"{answer['status']:<12} {key}: queries {', '.join(answer['queries']) or 'none'}", flush=True)
+        docs_cli.send_if_listed(api.base, api.token, col, args.org)
     else:
         print(f"note         depositing with a key: the definition is not checked (register it with "
-              f"`claims objects register` and a login)", flush=True)
+              f"`odore objects register` and a login)", flush=True)
     workdir = Path(args.workdir).resolve() if args.workdir else default_workdir()
     root, paths = select(args, workdir)
     if args.limit is not None:
@@ -475,7 +489,7 @@ def cmd_deposit(args) -> None:
 
     skip = set(args.skip_group or [])
     if args.part_mb is not None and not 0.05 <= args.part_mb <= MAX_BYTES / 1e6:
-        sys.exit(f"claims: --part-mb is between 0.05 and {MAX_BYTES / 1e6:g}")
+        sys.exit(f"odore: --part-mb is between 0.05 and {MAX_BYTES / 1e6:g}")
     max_bytes = int(args.part_mb * 1e6) if args.part_mb is not None else None
     totals = {"documents": 0, "parts": 0, "objects": 0, "edges": 0, "unresolved_references": 0}
     skipped: dict[str, int] = {}
@@ -511,7 +525,7 @@ def cmd_deposit(args) -> None:
             stop.set()
             for f in futures:
                 f.cancel()
-            print("\nclaims: stopping after the parts in flight; run the same command again to continue",
+            print("\nodore: stopping after the parts in flight; run the same command again to continue",
                   file=sys.stderr, flush=True)
             raise
     print(f"deposited    {totals['documents']:,} document(s) in {totals['parts']:,} part(s) "
@@ -527,14 +541,14 @@ def cmd_deposit(args) -> None:
             why = f"refused ({exc.detail if exc.status == 0 else f'{exc.status}: {exc.detail}'})"
         else:
             why = f"not deposited ({type(exc).__name__}: {str(exc)[:300]})"
-        sys.exit(f"claims: {rel} was {why}. Documents already deposited are in the state file; fix it and run the "
+        sys.exit(f"odore: {rel} was {why}. Documents already deposited are in the state file; fix it and run the "
                  "same command again.")
     if len(state.done & set(paths)) < len(paths):  # pragma: no cover - every document either succeeded or failed
-        sys.exit("claims: some documents were not deposited; run the same command again")
+        sys.exit("odore: some documents were not deposited; run the same command again")
     if args.close:
         _print_release(_close(api, key, version), closing=True)
     else:
-        print(f"open         {key} {version} stays open: close it with --close or `claims objects close`")
+        print(f"open         {key} {version} stays open: close it with --close or `odore objects close`")
 
 
 def cmd_close(args) -> None:
@@ -547,13 +561,13 @@ def cmd_status(args) -> None:
     api = Api(_api_base(args))
     status, answer = api.send("GET", f"/v1/collections/{_q(col.key)}/releases/{_q(args.version)}")
     if status != 200:
-        sys.exit(f"claims: {col.key} {args.version} ({status}): {_detail(answer)}")
+        sys.exit(f"odore: {col.key} {args.version} ({status}): {_detail(answer)}")
     _print_release(answer, closing=False)
 
 
 def add_commands(sub) -> None:
     group = sub.add_parser("objects", help="register and fill an object collection (kind: objects) of a deployed "
-                                           "service, with `claims login`").add_subparsers(dest="cmd", required=True)
+                                           "service, with `odore login`").add_subparsers(dest="cmd", required=True)
     api_help = "the deployed service: `qa`, or its base URL"
     key_help = ("send deposits, open and close with the deposit key in this environment variable (e.g. "
                 "CLAIMS_API_KEY; the key needs a grant for the collection) instead of the login")
@@ -563,6 +577,8 @@ def add_commands(sub) -> None:
     p.add_argument("--api", required=True, help=api_help)
     p.add_argument("--replace", action="store_true", help="replace a different registered definition (releases "
                                                           "already opened keep theirs)")
+    p.add_argument("--org", help="the organization a new collection is created in (default: your personal one; "
+                                 "docs/organizations.md)")
     p.set_defaults(func=_exit_on_refusal(cmd_register))
 
     p = group.add_parser("deposit", help="deposit DAPPER documents into a release; resumable")
@@ -588,6 +604,8 @@ def add_commands(sub) -> None:
     p.add_argument("--workdir", help=f"where an s3:// source is mirrored and the state file kept (default "
                                      f"{default_workdir()})")
     p.add_argument("--key-env", metavar="VAR", help=key_help)
+    p.add_argument("--org", help="the organization a new collection is created in (default: your personal one; "
+                                 "docs/organizations.md)")
     p.set_defaults(func=_exit_on_refusal(cmd_deposit))
 
     p = group.add_parser("close", help="close a release: it becomes the collection's current release")

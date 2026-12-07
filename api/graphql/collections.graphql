@@ -69,8 +69,18 @@ type CollectionSummary {
   currentRelease: String
   version: String
   datasets: Int!
-  "Objects in the current release (object collections; 0 otherwise)."
+  "Objects in the current release (object collections; 0 otherwise). For a collection whose only releases are open, the objects in them."
   objects: Int!
+  "published: it has a current release. open: an object collection whose only releases are open (currentRelease and version are null)."
+  state: String!
+  "The organization the collection belongs to; null for a legacy collection (docs/organizations.md)."
+  organization: OrganizationRef
+}
+
+"An organization a collection belongs to (docs/organizations.md)."
+type OrganizationRef {
+  key: String!
+  name: String!
 }
 
 "A dataset dimension and the value rows must have, e.g. {name: \"trait\", value: \"T2D\"}. A value may be any key the collection's vocabulary accepts."

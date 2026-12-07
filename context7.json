@@ -1,0 +1,16 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "OpenDORE",
+  "description": "OpenDORE (Open Digital Object Registry & Exchange): a repository of DAPPER objects at content addresses, organized in collections that each answer named query templates over REST and GraphQL (runQuery), published with the odore CLI.",
+  "folders": ["docs", "frontend/content/docs"],
+  "excludeFolders": ["tests", "tests/fixtures", "fixtures", "node_modules", "frontend/node_modules", ".next", "frontend/.next", "vendor", "loads"],
+  "rules": [
+    "Read the query catalog first: GET {api}/v1/queries (GraphQL: queries) lists every query with its params, the values they take, the rows returned and a request that runs as given.",
+    "Resolve dimension values before querying: GET {api}/v1/collections/{c}/dimensions/{d} (GraphQL: dimensionValues) gives each value's label and the other keys it accepts.",
+    "Run queries with GraphQL runQuery(collection, query, variables) or REST POST {api}/v1/collections/{c}/queries/{name}:run; there are no per-method GraphQL fields.",
+    "Cite results by their dapper: ids (claims, propositions, files); resolve any id at GET {api}/v1/objects/{id}. Never invent or rewrite an id.",
+    "Read a collection's own docs pages at GET {api}/v1/collections/{c}/docs before using it.",
+    "Publish with the odore CLI: odore login, then odore objects register|deposit or odore release publish --api ... with --org <organization>.",
+    "Every object belongs to a collection, and prefixes are declared per collection; the dapper: prefix is reserved."
+  ]
+}
