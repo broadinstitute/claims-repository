@@ -26,7 +26,7 @@ export function adminBypass(env: Env): boolean {
   return env.ADMIN_DEV_BYPASS === "true" && env.NODE_ENV === "development" && !env.VERCEL && !env.VERCEL_ENV;
 }
 
-// Collection keys and query names; job ids; deposit key ids. Kept in step with the admin API contract.
+// Collection keys and query names; job ids; deposit key ids; DAPPER migration ids. Kept in step with the admin API contract.
 const KEY = "[a-z0-9][a-z0-9._-]{0,127}";
 const JOB = "[A-Za-z0-9_-]{1,64}";
 const KEY_ID = "key_[0-9a-f]{16}";
@@ -34,6 +34,8 @@ const TOKEN_ID = "tok_[0-9a-f]{16}";
 // A CLI sign-in's user code as the API stores it: 8 of these 20 consonants, upper case, no dash.
 const USER_CODE = "[BCDFGHJKLMNPQRSTVWXZ]{8}";
 const DAPPER = "dapper:[A-Za-z]+\\.[A-Za-z0-9_-]{1,200}";
+// A DAPPER migration run: "mig_", 12 hex digits of its start time in ms, then 12 random hex digits.
+const MIGRATION = "mig_[0-9a-f]{24}";
 const exact = (pattern: string) => new RegExp(`^${pattern}$`);
 
 /** Admin API paths the browser may read through the proxy (GET, purpose admin_read). */
@@ -45,6 +47,7 @@ const READ_PATHS = [
   "tables", "tables/[a-z_]{1,64}/rows", "activity",
   "registration/sources", "registration/jobs", `registration/jobs/${JOB}`,
   "keys", "tokens",
+  "dapper", `dapper/migrations/${MIGRATION}`,
 ].map(exact);
 export function readablePath(path: string): boolean {
   return READ_PATHS.some(re => re.test(path));
@@ -52,7 +55,8 @@ export function readablePath(path: string): boolean {
 
 /** Admin API paths the browser may write through the proxy (POST, purpose admin_write). */
 const WRITE_PATHS = ["registration/check", "registration/jobs", "keys", `keys/${KEY_ID}/revoke`,
-  `keys/${KEY_ID}/grants`, `keys/${KEY_ID}/grants/${KEY}/withdraw`, `tokens/${TOKEN_ID}/revoke`].map(exact);
+  `keys/${KEY_ID}/grants`, `keys/${KEY_ID}/grants/${KEY}/withdraw`, `tokens/${TOKEN_ID}/revoke`,
+  "dapper/migrations", `dapper/migrations/${MIGRATION}/(plan|apply|cancel)`].map(exact);
 export function writablePath(path: string): boolean {
   return WRITE_PATHS.some(re => re.test(path));
 }

@@ -76,7 +76,7 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
 
 /**
  * Registration writes (check, start a publish job), deposit key and CLI session
- * writes (issue, revoke), and CLI sign-in decisions. Only the writable paths,
+ * writes (issue, revoke), DAPPER migrations (plan, apply, cancel), and CLI sign-in decisions. Only the writable paths,
  * only JSON, only from this origin, at most 16 KB, forwarded as-is under an
  * admin_write assertion.
  */

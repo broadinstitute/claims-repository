@@ -29,6 +29,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 
 from . import api_keys
+from . import dapper_migration as dmig
 from . import explorer
 from . import jobs as query_jobs
 from . import objects as obj_reads
@@ -525,6 +526,7 @@ def _flush_assertions(con):
                         [(oid, cidn.class_of(oid), cidn.PROFILE, cidn.canonical(doc)) for oid, doc in items])
         con.executemany(con.dialect.insert_ref, sorted({(oid, ref) for oid, doc in items for ref in dapper_refs(doc)}))
         text_index.index_objects(con, [(oid, cidn.class_of(oid), doc) for oid, doc in items])
+        dmig.record_versions(con, [(oid, cidn.DAPPER_VERSION, "serve") for oid, _ in items])
     assertions = getattr(con, "assertions", None) or {}
     if not assertions:
         return
@@ -548,6 +550,8 @@ def _flush_assertions(con):
         if refs:
             con.executemany(con.dialect.insert_ref, refs)
         text_index.index_objects(con, [(cid, "Claim", json.loads(a["payload"])) for cid, a in new])
+        dmig.record_versions(con, [(cid, cidn.DAPPER_VERSION, "serve") for cid, a in new
+                                   if a["identity_profile"] == cidn.PROFILE])
 
 
 def _is_lock_conflict(exc) -> bool:
@@ -1723,6 +1727,7 @@ def _write_deposit(depositor, prepared, hints, edges=(), collection=None, releas
             # Same transaction as the objects: a rejected bundle records no deposit.
             deposit_id = api_keys.record_deposit(con, depositor, deposited, edges, collection,
                                                  target[0] if target else None)
+            dmig.record_versions(con, [(item["id"], cidn.DAPPER_VERSION, "deposit") for item in deposited])
             in_collection = None
             if target is not None:
                 added = cobjects.add_objects(con, collection, target[0], target[1], deposit_id, prepared)
@@ -1901,7 +1906,7 @@ def _resolver_href(object_id: str) -> str:
     return _href(_resolver_url(quote(object_id, safe=":")))
 
 
-def _object_landing_html(object_id: str, payload: dict) -> str:
+def _object_landing_html(object_id: str, payload: dict, replaced_by: str | None = None) -> str:
     """Human landing page for a shared dapper ID: the document, with every
     referenced dapper ID linked through this same resolver, plus the reverse
     direction (objects that reference this one). Every interpolated value is
@@ -1926,6 +1931,12 @@ def _object_landing_html(object_id: str, payload: dict) -> str:
             f'<code>claim(id: "{html.escape(object_id)}")</code></p>'
         )
     base = html.escape(PUBLIC_BASE or "")
+    superseded = (
+        f'<p style="border:1px solid #d4a72c;background:#fff8c5;padding:0.6rem 0.9rem;border-radius:6px">'
+        f'A DAPPER migration replaced this id: the same object now has the id '
+        f'<a href="{_resolver_href(replaced_by)}">{html.escape(replaced_by)}</a>. This page shows the document '
+        f'as it was published under the old id.</p>'
+    ) if replaced_by else ""
     return f"""<!doctype html>
 <html><head><meta charset="utf-8"><title>{html.escape(object_id)}</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1936,7 +1947,7 @@ code{{background:#f6f8fa;padding:0.1rem 0.3rem;border-radius:4px}}</style></head
 <h1>{html.escape(str(_class_of(payload) or "DapperObject"))}</h1>
 <p><code>{html.escape(object_id)}</code> — a content-addressed DAPPER identifier; this page is its
 resolver view (<code>GET {base}/v1/objects/{{id}}</code>, JSON by default).</p>
-{claim_hint}
+{superseded}{claim_hint}
 <p><a href="{referenced_by}">Objects that reference this one</a> ·
 API: <a href="{_href(PUBLIC_BASE + "/v1/docs")}">REST docs</a> · <a href="{_href(PUBLIC_BASE + "/v1/graphql")}">GraphQL</a></p>
 <h2>Referenced dapper objects</h2><ul>{ref_list}</ul>
@@ -2253,7 +2264,7 @@ def object_lineage(object_id: str, depth: int = Query(obj_reads.MAX_DEPTH, ge=1,
 
 
 @app.get("/v1/objects/{object_id}")
-def get_object(object_id: str, request: Request):
+def get_object(object_id: str, request: Request, follow: bool = False):
     """The resolver: dereference any dapper ID to its stored document.
     Content-negotiated: browsers (Accept: text/html) get a landing page with
     referenced IDs linked; everything else gets the JSON document, with three
@@ -2261,13 +2272,22 @@ def get_object(object_id: str, request: Request):
     hashed (docs/prefixes.md): `collections` (the collection releases holding
     it), `links` ({CURIE: URL} for its identifiers, expanded with those
     collections' prefixes) and, when they disagree on a prefix,
-    `links_by_collection`."""
+    `links_by_collection`.
+
+    An id a DAPPER migration replaced (docs/dapper-version-migration.md) still serves the document it was
+    published with, plus `deprecated_by` (the id that replaces it now) and `id_status: superseded`; the object
+    itself is not deprecated, only its id. `?follow=1` redirects (307) to the replacing id instead. A replacing id
+    lists the ids it replaced in `supersedes`."""
     accept = request.headers.get("accept", "")
     html_wanted = "text/html" in accept and accept.find("text/html") < (
         accept.find("application/json") if "application/json" in accept else len(accept)
     )
     con = db.connect()
     try:
+        replaced_by = dmig.resolve(con, object_id)
+        if replaced_by is not None and follow:
+            return RedirectResponse(_resolver_url(quote(replaced_by, safe=":")), status_code=307)
+        replaces = dmig.supersedes(con, object_id)
         payload = _fetch_payload(con, object_id)
         unasserted = payload is None and _index_source(con, object_id) is not None
         elsewhere = cserve.provenance_resolver(con, object_id) if payload is None and not unasserted else None
@@ -2275,6 +2295,8 @@ def get_object(object_id: str, request: Request):
                  if payload is not None and not html_wanted else None)
     finally:
         con.close()
+    if payload is None and replaced_by is not None:
+        return RedirectResponse(_resolver_url(quote(replaced_by, safe=":")), status_code=307)
     if payload is None:
         if elsewhere:
             # Referenced provenance: hosted by another service (e.g. the provenance indexer), never copied here.
@@ -2289,9 +2311,11 @@ def get_object(object_id: str, request: Request):
                 ),
             )
         raise HTTPException(status_code=404, detail=f"no deposited object with id {object_id}")
+    ids = ({"id_status": "superseded", "deprecated_by": replaced_by} if replaced_by else {}) \
+        | ({"supersedes": replaces} if replaces else {})
     if html_wanted:
-        return HTMLResponse(_object_landing_html(object_id, payload))
-    return {**_present_object(payload), **shown}
+        return HTMLResponse(_object_landing_html(object_id, payload, replaced_by))
+    return {**_present_object(payload), **shown, **ids}
 
 
 def _triple_of(prop) -> dict | None:

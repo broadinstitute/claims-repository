@@ -79,6 +79,22 @@ test("proxy writes only the registration and deposit key POSTs", () => {
   }
 });
 
+const MIG = "mig_019af3c2b1d0a1b2c3d4e5f6";
+test("DAPPER migrations: read the overview and a run, write create, plan, apply and cancel", () => {
+  for (const ok of ["dapper", `dapper/migrations/${MIG}`]) assert.equal(readablePath(ok), true, ok);
+  for (const ok of ["dapper/migrations", `dapper/migrations/${MIG}/plan`, `dapper/migrations/${MIG}/apply`, `dapper/migrations/${MIG}/cancel`]) {
+    assert.equal(writablePath(ok), true, ok);
+    assert.equal(readablePath(ok), false, ok);
+  }
+  for (const path of ["dapper", `dapper/migrations/${MIG}`]) assert.equal(writablePath(path), false, path);
+  for (const bad of [
+    "dapper/", "Dapper", "dapper/migrations/", "dapper/migrations/mig_x", `dapper/migrations/${MIG}0`, `dapper/migrations/${MIG.slice(0, -1)}`,
+    "dapper/migrations/mig_019AF3C2B1D0A1B2C3D4E5F6", "dapper/migrations/019af3c2b1d0a1b2c3d4e5f6", `dapper/migrations/${MIG}/`,
+    `dapper/migrations/${MIG}/delete`, `dapper/migrations/${MIG}/apply/`, `dapper/migrations/${MIG}/apply/x`, `dapper/migrations/${MIG}/../plan`,
+    `dapper/migrations/../${MIG}/plan`, "dapper/migrations/plan", `dapper/migrations/${MIG}\n`, `dapper/migrations/${MIG}/plan\n`, "dapper/versions",
+  ]) assert.equal(readablePath(bad) || writablePath(bad), false, JSON.stringify(bad));
+});
+
 test("writes accept JSON only", () => {
   assert.equal(jsonContentType("application/json"), true);
   assert.equal(jsonContentType("application/json; charset=utf-8"), true);

@@ -10,7 +10,9 @@ Every schema module at the ref is copied (0.3 splits the schema into modules
 that dapper.yaml imports), and the vendor directory is cleared first so no file
 from an older layout survives. The version being replaced is first copied to
 vendor/dapper-archive/<its version>/, so ids minted under it can still be
-recomputed (docs/dapper-version-migration.md).
+recomputed (docs/dapper-version-migration.md). Last, it checks that DAPPER's
+converter steps lead from every archived version to the new one, and fails if
+one is missing: stored objects minted under that version could not be migrated.
 
     .venv/bin/python scripts/vendor_dapper.py --dapper ~/src/research/dapper --ref 0.3.1
 """
@@ -82,6 +84,27 @@ def main() -> None:
         {"repository": "broadinstitute/dapper", "ref": args.ref, "commit": commit, "files": files},
         indent=2) + "\n")
     print(f"vendored dapper {args.ref} ({commit[:10]}) into {DEST.relative_to(ROOT)}")
+    check_migration_chain()
+
+
+def check_migration_chain() -> None:
+    """Every archived version must reach the vendored one through DAPPER's converter steps, or stored objects minted
+    under it could never be migrated (docs/dapper-version-migration.md). Checked in a fresh interpreter, so the
+    files just written are the ones loaded."""
+    import sys
+
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from service import dapper_migration as d; "
+            "print(json.dumps(d.version_info()))")
+    out = subprocess.run([sys.executable, "-c", code, str(ROOT)], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise SystemExit(f"could not load the vendored converter:\n{out.stderr[-2000:]}")
+    info = json.loads(out.stdout.strip().splitlines()[-1])
+    for version, steps in sorted(info["chains"].items()):
+        print(f"  migrates from {version}: {' -> '.join([version, *steps])}")
+    if info["problems"]:
+        raise SystemExit("the vendored DAPPER cannot migrate everything stored before it:\n  "
+                         + "\n  ".join(info["problems"])
+                         + "\nAsk for the missing converter step in DAPPER before merging this vendoring.")
 
 
 if __name__ == "__main__":

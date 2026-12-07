@@ -154,6 +154,8 @@ def _state(row) -> dict:
 def _granted(con, depositor: dict, key: str) -> None:
     from .. import api_keys
 
+    if api_keys.is_migration(depositor):
+        return  # a DAPPER migration run (service/dapper_migration.py), started by an admin
     if api_keys.is_login(depositor):
         if not api_keys.still_valid(con, depositor):
             # re-checked inside the open/close transaction, as a deposit re-checks it (api_keys.still_valid)

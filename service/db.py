@@ -210,7 +210,12 @@ CREATE TABLE IF NOT EXISTS deposits (
   collection_key TEXT,
   release_version TEXT,
   publisher_token_id TEXT,
-  publisher_email TEXT
+  publisher_email TEXT,
+  -- The DAPPER version the deposit was checked under (016); for a deposit a DAPPER migration wrote, its run and the
+  -- deposit it converted.
+  dapper_version TEXT,
+  migration_id TEXT,
+  migrated_from TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_deposits_key ON deposits (key_id, received_at);
 -- Object collections (008_object_collections.sql): releases built from deposits.
@@ -530,6 +535,60 @@ CREATE INDEX IF NOT EXISTS idx_rc_row ON result_claims (row_id);
 CREATE INDEX IF NOT EXISTS idx_rc_group ON result_claims (dataset_id, edge_kind, group_id);
 CREATE INDEX IF NOT EXISTS idx_rc_prop ON result_claims (proposition_id);
 CREATE INDEX IF NOT EXISTS idx_rc_activity ON result_claims (activity_id, claim_key);
+-- DAPPER version migrations (016_dapper_migrations.sql, service/dapper_migration.py,
+-- docs/dapper-version-migration.md). A run plans, then applies, the per-release converter steps DAPPER ships.
+CREATE TABLE IF NOT EXISTS dapper_migrations (
+  migration_id TEXT PRIMARY KEY,
+  to_version TEXT NOT NULL,
+  to_commit TEXT,
+  state TEXT NOT NULL,
+  phase TEXT,
+  progress TEXT,
+  scope TEXT,
+  release_versions TEXT,
+  plan_report TEXT,
+  apply_report TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL,
+  started_at TEXT,
+  finished_at TEXT,
+  heartbeat_at TEXT,
+  cancel_requested INTEGER NOT NULL DEFAULT 0,
+  error TEXT
+);
+-- An id a migration replaced. The old object is kept; the alias says which id replaces it under to_version.
+CREATE TABLE IF NOT EXISTS object_id_aliases (
+  old_id TEXT NOT NULL,
+  new_id TEXT NOT NULL,
+  from_version TEXT NOT NULL,
+  to_version TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  migration_id TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (old_id, to_version)
+);
+CREATE INDEX IF NOT EXISTS idx_alias_new ON object_id_aliases (new_id);
+-- The DAPPER version an object's id was minted under.
+CREATE TABLE IF NOT EXISTS object_versions (
+  object_id TEXT PRIMARY KEY,
+  dapper_version TEXT NOT NULL,
+  source TEXT NOT NULL,
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ov_version ON object_versions (dapper_version);
+-- What a migration did to a collection release: unchanged, migrated (successor_version names the new release
+-- of an object collection), or blocked.
+CREATE TABLE IF NOT EXISTS collection_dapper_versions (
+  collection_key TEXT NOT NULL,
+  version TEXT NOT NULL,
+  dapper_version TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  successor_version TEXT,
+  migration_id TEXT NOT NULL,
+  detail TEXT,
+  recorded_at TEXT NOT NULL,
+  PRIMARY KEY (collection_key, version, dapper_version)
+);
 """
 
 

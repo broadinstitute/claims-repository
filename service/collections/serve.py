@@ -206,15 +206,23 @@ def implied_group_claims(con, release_id: str, dataset_id: str, edge_kind: str, 
     return out
 
 
+# A claim id a DAPPER migration replaced (object_id_aliases) is never rendered again: its template now renders the
+# replacing id, so rendering would refuse it as drift. It resolves to its stored document instead
+# (docs/dapper-version-migration.md).
+_NOT_SUPERSEDED = "NOT EXISTS (SELECT 1 FROM object_id_aliases a WHERE a.old_id = rc.claim_id)"
+
+
 def served_claim(con, claim_id: str) -> dict | None:
-    """The record of a collection claim that has been served (result_claims), or None."""
-    r = con.execute("SELECT * FROM result_claims WHERE claim_id = ?", (claim_id,)).fetchone()
+    """The record of a collection claim that has been served (result_claims), or None (also for a claim id a
+    DAPPER migration replaced)."""
+    r = con.execute(f"SELECT * FROM result_claims rc WHERE rc.claim_id = ? AND {_NOT_SUPERSEDED}",
+                    (claim_id,)).fetchone()
     return dict(r) if r else None
 
 
 def served_claims_for_proposition(con, proposition_id: str) -> list[dict]:
-    return [dict(r) for r in con.execute("SELECT * FROM result_claims WHERE proposition_id = ?",
-                                         (proposition_id,)).fetchall()]
+    return [dict(r) for r in con.execute(f"SELECT * FROM result_claims rc WHERE rc.proposition_id = ? AND "
+                                         f"{_NOT_SUPERSEDED}", (proposition_id,)).fetchall()]
 
 
 def rebuild_gene_set(con, minting: dict, dataset_id: str, gene_set_id: str) -> dict | None:
