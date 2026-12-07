@@ -99,7 +99,7 @@ read. A query that is still slow can be run with `?async=true`.
 `POST /v1/graphql?async=true` and `POST /v1/collections/{c}/queries/{name}:run?async=true` answer 202
 at once with a job (`Location: /v1/jobs/{id}`); `GET /v1/jobs/{id}/result` gives the synchronous
 response, status and body, once it is done (202 until then). The CLI waits for it with
-`claims query run ... --api <url> --async`. Jobs live in the service's process (one task): a result is
+`odore query run ... --api <url> --async`. Jobs live in the service's process (one task): a result is
 kept an hour after it finishes and is lost if the task restarts.
 
 ## Next, without syntax changes

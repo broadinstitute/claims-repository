@@ -35,6 +35,9 @@ from . import objects as obj_reads
 from . import dapper_validation as dval
 from . import db
 from . import pigean_template as tpl
+from . import orgs
+from . import prefixes as pfx
+from . import stars
 from . import telemetry
 from . import text_index
 from .collections import catalog as ccatalog
@@ -59,18 +62,9 @@ DEFAULT_COLLECTION = "cfde-inc-v2"  # deposit hints' default gene-set collection
 # with the DAPPER-ID-1 identity cutover.
 PUBLIC_BASE = os.environ.get("CLAIMS_PUBLIC_BASE_URL", "").rstrip("/")
 
-# Prefix expansions mirrored from the dapper schema (dapper.yaml prefixes):
-# the vocabulary namespace (classes/slots) is deliberately distinct from the
-# instance namespace this resolver serves.
-DAPPER_PREFIXES = {
-    "dapper": "https://broadinstitute.github.io/dapper/ns#",
-    "dapper_class": "https://broadinstitute.github.io/dapper/model/reference/classes/",
-    "dapper_slot": "https://broadinstitute.github.io/dapper/model/reference/slots/",
-    "dapper_enum": "https://broadinstitute.github.io/dapper/model/reference/enums/",
-    # KPN trait IDs (broadinstitute/kpn-data-models), the canonical phenotype
-    # identifiers claims name (e.g. KPN.TRAIT:0000505 = IBD).
-    "KPN.TRAIT": "https://broadinstitute.github.io/kpn-data-models/kpn.trait/",
-}
+# DAPPER's own prefixes, read from the vendored schema. They are the only prefixes that hold across the whole
+# repository: every other prefix is declared per collection (docs/prefixes.md, service/prefixes.py).
+DAPPER_PREFIXES = pfx.reserved()
 
 
 def _resolver_url(object_id: str) -> str:
@@ -84,6 +78,11 @@ def identifier_resolution() -> dict:
         "canonical_form": "CURIE dapper:{Class}.{digest} — content-addressed, location-independent; URLs are presentations of it",
         "resolver_url_template": f"{PUBLIC_BASE}/v1/objects/{{id}}",
         "prefixes": DAPPER_PREFIXES,
+        "collection_prefixes": (
+            "Only DAPPER's own prefixes (above) hold everywhere. Every other prefix is declared by a collection "
+            "(GET /v1/collections/{key} lists them); GET /v1/objects/{id} expands an object's CURIEs with the "
+            "prefixes of the collections holding it, in `links`."
+        ),
     }
 
 # One source of truth for metric semantics in this service; the toolkit's
@@ -714,7 +713,8 @@ _collection_envelope.many = lambda con, items: envelopes(con, items)
 def resolve_collections(_, info):
     return [{"id": c["id"], "kind": c["kind"], "title": c["title"], "description": c["description"],
              "methods": c["methods"], "currentRelease": c["current_release"], "version": c["version"],
-             "datasets": c["datasets"], "objects": c["objects"]}
+             "datasets": c["datasets"], "objects": c["objects"], "state": c["state"],
+             "organization": c["organization"]}
             for c in cserve.list_collections(_con(info))]
 
 
@@ -820,10 +820,12 @@ def resolve_dimension_values(_, info, collection, dimension, search=None, first=
 @query.field("runQuery")
 def resolve_run_query(_, info, collection, query, variables=None, release=None, claims=None):
     try:
-        return cserve.run_query(_con(info), collection, query, variables, release=release, claims=claims,
-                                envelope=_collection_envelope)
+        result = cserve.run_query(_con(info), collection, query, variables, release=release, claims=claims,
+                                  envelope=_collection_envelope)
     except ManifestError as exc:
         raise ValueError(str(exc)) from exc
+    stars.note_query_run(_con(info), collection)  # counted only if the whole request succeeds (_execute_graphql)
+    return result
 
 
 schema = make_executable_schema(
@@ -870,7 +872,7 @@ async def _lifespan(_app):
 
 
 app = FastAPI(
-    title="Claims Repository",
+    title="OpenDORE (Open Digital Object Registry & Exchange)",
     lifespan=_lifespan,
     version=CONTRACT_VERSION,
     docs_url=None,
@@ -893,7 +895,7 @@ app.add_middleware(telemetry.RequestTelemetry)
 SWAGGER_HTML = """<!doctype html>
 <html>
 <head>
-  <title>Claims Repository API</title>
+  <title>OpenDORE API</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
 </head>
@@ -902,7 +904,7 @@ SWAGGER_HTML = """<!doctype html>
 <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
 <script>
   // Relative URL so the page works both locally (/v1/docs) and mounted under
-  // the platform prefix (/api/claims/v1/docs).
+  // the platform prefix (/api/opendore/v1/docs).
   SwaggerUIBundle({
     url: "openapi.yaml",
     dom_id: "#swagger-ui",
@@ -915,13 +917,13 @@ SWAGGER_HTML = """<!doctype html>
 </html>"""
 
 # GraphiQL opened on the example queries in api/graphql/examples (service/explorer.py).
-EXPLORER_HTML = explorer.render("Claims Repository")
+EXPLORER_HTML = explorer.render("OpenDORE")
 
 
 @app.get("/")
 def root(request: Request):
     # root_path keeps the redirect correct when the app is mounted under a
-    # platform prefix (/api/claims on dig-service-platform).
+    # platform prefix (/api/opendore on dig-service-platform; /api/claims is an alias).
     return RedirectResponse(f"{request.scope.get('root_path', '')}/v1/graphql")
 
 
@@ -978,10 +980,32 @@ def vocabulary():
 
 
 @app.get("/v1/collections")
-def list_collections():
+def list_collections(sort: str | None = None):
+    """Every published collection, and every object collection with only open releases. Each entry carries
+    `stars` and `query_runs_7d` (counts only; never who starred). `sort`: trending (score over the last 7 days:
+    query runs + 5 x new stars, then stars, then key; collections without activity last), stars (most first, then
+    key), recent (latest release published, or object release opened or closed, first), name (title, case
+    ignored); default by key."""
     con = db.connect()
     try:
-        return {"collections": cserve.list_collections(con)}
+        entries = stars.with_counts(con, cserve.list_collections(con))
+        try:
+            return {"collections": stars.sort_entries(con, entries, sort)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        con.close()
+
+
+@app.get("/v1/collections/trending")
+def trending_collections(days: int = Query(stars.DEFAULT_WINDOW, ge=1, le=stars.MAX_WINDOW),
+                         limit: int = Query(6, ge=1, le=50)):
+    """The collections most used lately: over the last `days` UTC days (today included), each listed collection's
+    successful query runs and new stars, scored query_runs + 5 x new_stars, highest first (then stars, then key).
+    Collections scoring 0 are left out. Declared before /v1/collections/{collection}, which would take the path."""
+    con = db.connect()
+    try:
+        return stars.trending(con, cserve.list_collections(con), days, limit)
     finally:
         con.close()
 
@@ -989,10 +1013,22 @@ def list_collections():
 @app.get("/v1/collections/{collection}")
 def describe_collection(collection: str, release: str | None = None,
                         first: int = Query(50, ge=0, le=cserve.MAX_DATASETS_PAGE), offset: int = Query(0, ge=0)):
-    """What a collection holds; its datasets a page at a time (`first`, `offset`; see `datasets_page`)."""
+    """What a collection holds; its datasets a page at a time (`first`, `offset`; see `datasets_page`), and the
+    prefixes it declares (`prefixes`, {PREFIX: expansion}; docs/prefixes.md), and the organization it belongs to
+    (`organization`, {key, name} or null; docs/organizations.md), its `stars` and `query_runs_7d`. An object collection with no closed release yet
+    is described from its registered definition and its open releases."""
     con = db.connect()
     try:
-        return cserve.describe(con, collection, release, first=first, offset=offset)
+        try:
+            out = cserve.describe(con, collection, release, first=first, offset=offset)
+        except cserve.CollectionNotFound:
+            out = cobjects.describe_unreleased(con, collection, release)
+            if out is None:
+                raise
+        row = con.execute("SELECT organization FROM collections WHERE collection_key = ?", (collection,)).fetchone()
+        return {**out, "prefixes": pfx.declared(con, collection),
+                "organization": orgs.ref(con, row["organization"] if row is not None else None),
+                **stars.counts_of(con, collection)}
     except cserve.CollectionNotFound as exc:
         raise HTTPException(status_code=404, detail=str(exc))
     finally:
@@ -1072,6 +1108,7 @@ def _run_collection_query(collection, name, body):
         error = _commit_assertions(con)
         if error:
             return 409, {"detail": error}
+        stars.record_query_runs(con, [collection])  # best effort, its own transaction: never fails the query
         return 200, rendered
     finally:
         con.close()
@@ -1116,8 +1153,8 @@ def _release_call(fn, *args):
 @app.post("/v1/collections/{collection}/releases")
 async def open_object_release(collection: str, request: Request, depositor: dict = Depends(api_keys.require_writer)):
     """Open a release of an object collection, to be filled by deposits naming the collection and this version
-    (any number of parts), then closed. Needs a key granted the collection, or a `claims login` (any
-    collection). Opening an open release again returns it unchanged (200); a new one is 201. With
+    (any number of parts), then closed. Needs a key granted the collection, or an `odore login` of a member of
+    the collection's organization (an admin, for a collection in none: service/orgs.py). Opening an open release again returns it unchanged (200); a new one is 201. With
     `"carry_from": "<closed version>"` the new release starts with that release's members (and their indexed
     fields), so a revision deposits only what is new or changed."""
     try:
@@ -1162,7 +1199,7 @@ def object_release_members(collection: str, version: str, class_name: str = Quer
 async def close_object_release(collection: str, version: str, depositor: dict = Depends(api_keys.require_writer)):
     """Close an open release: mint its DAPPER ResultCollection (the members, the manifest and query Files),
     record it, and make it the collection's current release, which queries read. Needs a key granted the
-    collection, or a `claims login` (recorded as the release's publisher). Closing a closed release again
+    collection, or an `odore login` of a member of its organization (recorded as the release's publisher). Closing a closed release again
     returns it unchanged."""
     state, _closed = await run_in_threadpool(_release_call, cobjects.close_release, depositor, collection, version)
     return state
@@ -1235,6 +1272,8 @@ def _execute_graphql(data):
             error = _commit_assertions(con)
             if error:
                 success, result = False, {"data": None, "errors": [{"message": error}]}
+            else:
+                stars.record_query_runs(con)  # best effort, its own transaction: never fails the request
         else:
             # A failed response writes nothing — so it reports no data
             # either (partial data would show mints that were rolled back).
@@ -1559,7 +1598,31 @@ async def _deposit_body(request: Request) -> dict:
     return body
 
 
-def _write_deposit(depositor, prepared, hints, edges=(), collection=None, release=None):
+def _check_prefixes(con, collection: str, wanted: dict, prepared: list[dict]) -> None:
+    """Refuse (400) a deposit whose prefixes conflict with the collection's, or whose objects name a CURIE with a
+    prefix neither the collection (already, or in this deposit) nor DAPPER declares (docs/prefixes.md)."""
+    current = pfx.declared(con, collection)
+    problems = pfx.conflicts(collection, current, wanted)
+    if problems:
+        raise HTTPException(status_code=400, detail="; ".join(problems))
+    allowed = {**current, **wanted}
+    errors = []
+    for item in prepared:
+        for slot, value in pfx.undeclared(item["class_name"], item["document"], allowed):
+            errors.append(f"{item['id']}: {slot} holds {value[:120]!r}, whose prefix {pfx.curie_prefix(value)} is not "
+                          f"declared in {collection}")
+            if len(errors) > dval.MAX_ERRORS:
+                break
+        if len(errors) > dval.MAX_ERRORS:
+            break
+    if errors:
+        more = " (and more)" if len(errors) > dval.MAX_ERRORS else ""
+        raise HTTPException(status_code=400, detail=(
+            "; ".join(errors[:dval.MAX_ERRORS]) + more + ". Declare each prefix once in the document's `prefixes` "
+            "({PREFIX: expansion}); the collection keeps it for later deposits"))
+
+
+def _write_deposit(depositor, prepared, hints, edges=(), collection=None, release=None, declared_prefixes=None):
     """The write behind POST /v1/deposits. `prepared` is what validation accepted: for each object its id, class and
     the plain DAPPER document to store, every id verified as the DAPPER-ID-1 address of its content. Everything a
     deposit must do happens here, in one transaction: the reserved address rule, idempotent storage, the reference
@@ -1578,6 +1641,7 @@ def _write_deposit(depositor, prepared, hints, edges=(), collection=None, releas
                     raise HTTPException(status_code=403, detail=str(exc))
                 except cobjects.ReleaseError as exc:
                     raise HTTPException(status_code=409, detail=str(exc))
+                _check_prefixes(con, collection, declared_prefixes or {}, prepared)
             for item in prepared:
                 oid, cls, obj = item["id"], item["class_name"], item["document"]
                 bundle_objects[oid] = obj
@@ -1662,7 +1726,14 @@ def _write_deposit(depositor, prepared, hints, edges=(), collection=None, releas
             in_collection = None
             if target is not None:
                 added = cobjects.add_objects(con, collection, target[0], target[1], deposit_id, prepared)
-                in_collection = {"key": collection, "release": target[0], "state": "open", "objects": added}
+                key_id, _token_id, email = api_keys.writer_columns(depositor)
+                try:
+                    new = pfx.declare(con, collection, declared_prefixes or {}, by=key_id or email, source="deposit",
+                                      deposit_id=deposit_id)
+                except pfx.PrefixError as exc:  # a concurrent deposit declared it first, differently
+                    raise HTTPException(status_code=400, detail=str(exc))
+                in_collection = {"key": collection, "release": target[0], "state": "open", "objects": added,
+                                 **({"prefixes_declared": new} if new else {})}
             unresolved = _unresolved_references(con, bundle_objects, edges)
         return {"deposit_id": deposit_id, "depositor": api_keys.receipt_depositor(depositor), "collection": in_collection,
                 "deposited": deposited}, unresolved
@@ -1744,12 +1815,17 @@ def _unresolved_references(con, bundle_objects, edges) -> list[str]:
 @app.post("/v1/deposits")
 async def deposit(request: Request, depositor: dict = Depends(api_keys.require_writer)):
     """The only external write path: deposit DAPPER objects of any class, validated. The depositor's X-API-Key, or a
-    `claims login` token (Authorization: Bearer), is checked before the body is read. The body names the DAPPER
+    `odore login` token (Authorization: Bearer), is checked before the body is read. The body names the DAPPER
     version it was written for (`dapper_version`, required), which must be the vendored one. The body is either a DAPPER document (`document`: nodes and edges under dapper's group names,
     which is what dapper's tooling mints, e.g. a whole ScientificAccount) or a flat list (`objects`). Every node must
     be valid for its class in the vendored DAPPER schema and sit at the DAPPER-ID-1 address of its content
     (service/dapper_validation.py). The bundle is stored whole or not at all and recorded as one deposit by the key or
-    login."""
+    login.
+
+    Every deposit names its `collection` (and `release`, when the collection has several open ones): every object
+    belongs to a collection. A document's top-level `prefixes` map (`prefixes` beside `objects` for the flat form)
+    declares prefixes on that collection; it is never stored with the objects. Each CURIE in an object's identifier
+    slots must use a prefix the collection declares, now or before, or one of DAPPER's (docs/prefixes.md)."""
     body = await _deposit_body(request)
     if ("document" in body) == ("objects" in body):
         raise HTTPException(status_code=400, detail="send exactly one of document (a DAPPER document) or objects (a list of DAPPER nodes)")
@@ -1760,15 +1836,32 @@ async def deposit(request: Request, depositor: dict = Depends(api_keys.require_w
             f"{cidn.DAPPER_VERSION}" + (f", not {named!r}" if named is not None else "")
             + " (DAPPER's converter/migrate.py converts documents between versions)"))
     collection, release = body.get("collection"), body.get("release")
-    if collection is not None and (not isinstance(collection, str) or not api_keys.COLLECTION_KEY_RE.match(collection)):
+    if collection is None:
+        raise HTTPException(status_code=400, detail=(
+            "name the collection the objects go into (`collection`, and `release` for an object collection with "
+            "several open releases): every object belongs to a collection (docs/prefixes.md)"))
+    if not isinstance(collection, str) or not api_keys.COLLECTION_KEY_RE.match(collection):
         raise HTTPException(status_code=400, detail="collection must be a collection key such as dismech")
-    if release is not None and (collection is None or not isinstance(release, str) or not release or len(release) > 64):
+    if release is not None and (not isinstance(release, str) or not release or len(release) > 64):
         raise HTTPException(status_code=400, detail="release names a version of the deposit's collection, e.g. 2026.11.0")
+    sent_document = body.get("document")
+    try:
+        if "document" in body:
+            if "prefixes" in body:
+                raise pfx.PrefixError("put prefixes inside the document (document.prefixes), where DAPPER writes them")
+            declared = pfx.parse_map(sent_document.get("prefixes") if isinstance(sent_document, dict) else None,
+                                     "document.prefixes")
+            if isinstance(sent_document, dict):
+                sent_document = {k: v for k, v in sent_document.items() if k != "prefixes"}
+        else:
+            declared = pfx.parse_map(body.get("prefixes"))
+    except pfx.PrefixError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
     def validate():
         try:
             if "document" in body:
-                nodes, edges = dval.document_items(body["document"])
+                nodes, edges = dval.document_items(sent_document)
             else:
                 if not isinstance(body["objects"], list):
                     raise dval.Invalid("objects must be a list")
@@ -1787,7 +1880,8 @@ async def deposit(request: Request, depositor: dict = Depends(api_keys.require_w
 
     def run():
         prepared, edges = validate()
-        result, unresolved = _write_deposit(depositor, prepared, body.get("index_hints") or [], edges, collection, release)
+        result, unresolved = _write_deposit(depositor, prepared, body.get("index_hints") or [], edges, collection, release,
+                                            declared)
         return {**result, "edges": len(edges), "unresolved_references": unresolved,
                 "validation": {"identity_profile": cidn.PROFILE, "dapper_version": cidn.DAPPER_VERSION}}
 
@@ -2086,8 +2180,8 @@ def list_deposits(
     """Who deposited what, newest first: every deposit, the deposits that
     carried one object (`object=<dapper id>`), or the deposits one depositor
     sent (`deposited_by=<key id or login token id>`). A depositor is a key id and
-    the name it was issued under, or, for a `claims login`, only the name
-    "claims login"; no key, token or email is served. Objects the service minted
+    the name it was issued under, or, for an `odore login`, only the name
+    "odore login"; no key, token or email is served. Objects the service minted
     when serving a query, or a loader wrote, belong to no deposit."""
     if object is not None and (not DAPPER_ID_RE.match(object) or len(object) > MAX_ID_LENGTH):
         raise HTTPException(status_code=400, detail=f"object must be a dapper identifier, got {object[:140]!r}")
@@ -2120,7 +2214,8 @@ def get_deposit(deposit_id: str):
 @app.post("/v1/objects:batchGet")
 async def batch_get_objects(request: Request):
     """Many stored objects in one call: {"ids": [...]} (at most 500 distinct ids) -> {"objects": {id: document},
-    "missing": [id]}. Documents are presented as GET /v1/objects/{id} presents them. A plain read: a claim the
+    "missing": [id]}. Documents are presented as GET /v1/objects/{id} presents them, without its presentation-only
+    members (collections, links; docs/prefixes.md). A plain read: a claim the
     loaded data implies but nothing has asserted yet is missing, and is not minted by this call."""
     try:
         body = await request.json()
@@ -2161,12 +2256,23 @@ def object_lineage(object_id: str, depth: int = Query(obj_reads.MAX_DEPTH, ge=1,
 def get_object(object_id: str, request: Request):
     """The resolver: dereference any dapper ID to its stored document.
     Content-negotiated: browsers (Accept: text/html) get a landing page with
-    referenced IDs linked; everything else gets the JSON document."""
+    referenced IDs linked; everything else gets the JSON document, with three
+    presentation-only members computed on each request and never stored or
+    hashed (docs/prefixes.md): `collections` (the collection releases holding
+    it), `links` ({CURIE: URL} for its identifiers, expanded with those
+    collections' prefixes) and, when they disagree on a prefix,
+    `links_by_collection`."""
+    accept = request.headers.get("accept", "")
+    html_wanted = "text/html" in accept and accept.find("text/html") < (
+        accept.find("application/json") if "application/json" in accept else len(accept)
+    )
     con = db.connect()
     try:
         payload = _fetch_payload(con, object_id)
         unasserted = payload is None and _index_source(con, object_id) is not None
         elsewhere = cserve.provenance_resolver(con, object_id) if payload is None and not unasserted else None
+        shown = (pfx.presentation(con, object_id, payload, _resolver_url)
+                 if payload is not None and not html_wanted else None)
     finally:
         con.close()
     if payload is None:
@@ -2183,12 +2289,9 @@ def get_object(object_id: str, request: Request):
                 ),
             )
         raise HTTPException(status_code=404, detail=f"no deposited object with id {object_id}")
-    accept = request.headers.get("accept", "")
-    if "text/html" in accept and accept.find("text/html") < (
-        accept.find("application/json") if "application/json" in accept else len(accept)
-    ):
+    if html_wanted:
         return HTMLResponse(_object_landing_html(object_id, payload))
-    return _present_object(payload)
+    return {**_present_object(payload), **shown}
 
 
 def _triple_of(prop) -> dict | None:
@@ -2213,7 +2316,14 @@ from . import device_login as _device_login  # noqa: E402
 app.include_router(_admin.router)
 # CLI sign-in (device code) and publisher tokens: docs/cli-login.md.
 app.include_router(_device_login.router)
-# Publishing a release with a claims login token: docs/publishing-to-a-deployment.md.
+# Publishing a release with an odore login token: docs/publishing-to-a-deployment.md.
 from . import publish_api as _publish_api  # noqa: E402
 
 app.include_router(_publish_api.router)
+# Accounts and organizations, for the site's server: docs/organizations.md.
+from . import account as _account  # noqa: E402
+from . import collection_docs as _collection_docs  # noqa: E402
+
+app.include_router(_account.router)
+# A collection's docs pages (public reads): docs/collection-docs.md.
+app.include_router(_collection_docs.router)

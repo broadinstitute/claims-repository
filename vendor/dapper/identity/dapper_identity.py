@@ -39,6 +39,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Iterable
@@ -123,7 +124,11 @@ DOC_GROUPS = {
     "mechanisms": "Mechanism",
     "evidence_items": "EvidenceItem",
     "value_locators": "ValueLocator",
+    "panels": "Panel",
+    "value_derivations": "ValueDerivation",
+    "pipelines": "Pipeline",
     "result_collections": "ResultCollection",
+    "account_collections": "AccountCollection",
     "nanopublications": "Nanopublication",
     "nanopub_assertions": "NanopubAssertion",
     "nanopub_provenances": "NanopubProvenance",
@@ -495,11 +500,34 @@ def _apply(target: Any, rewritten: Any) -> bool:
     return True
 
 
+_ID_CHAR = re.compile(r"[A-Za-z0-9_\-]")
+
+
+def _mentions(value: str, rid: str) -> bool:
+    """Whether `value` is or contains the id `rid` as a whole id, not as the start of a longer one.
+
+    `urn:draft:claim-1` is not mentioned by `urn:draft:claim-14` (a false match there made a reference cycle
+    out of two unrelated claims). An id ends where the next character cannot continue it; a full stop ends it
+    unless an id character follows (the end of a sentence, as against `dapper:Claim.x`).
+    """
+    start = value.find(rid)
+    while start >= 0:
+        end = start + len(rid)
+        before = value[start - 1] if start else ""
+        after = value[end] if end < len(value) else ""
+        after2 = value[end + 1] if end + 1 < len(value) else ""
+        continues = bool(_ID_CHAR.fullmatch(after)) or (after == "." and bool(_ID_CHAR.fullmatch(after2)))
+        if not continues and not (before and (_ID_CHAR.fullmatch(before) or before in ".:")):
+            return True
+        start = value.find(rid, start + 1)
+    return False
+
+
 def _referenced_ids(value: Any, candidates: set[str]) -> set[str]:
     """Every known id appearing in `value`, whether as the whole string or inside it."""
     found: set[str] = set()
     if isinstance(value, str):
-        found.update(c for c in candidates if c in value)
+        found.update(c for c in candidates if c in value and (c == value or _mentions(value, c)))
     elif isinstance(value, list):
         for v in value:
             found |= _referenced_ids(v, candidates)

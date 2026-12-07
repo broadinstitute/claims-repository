@@ -12,7 +12,7 @@ from an older layout survives. The version being replaced is first copied to
 vendor/dapper-archive/<its version>/, so ids minted under it can still be
 recomputed (docs/dapper-version-migration.md).
 
-    .venv/bin/python scripts/vendor_dapper.py --dapper ~/src/research/dapper --ref 0.3.0-a1
+    .venv/bin/python scripts/vendor_dapper.py --dapper ~/src/research/dapper --ref 0.3.1
 """
 from __future__ import annotations
 

@@ -200,7 +200,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   revoked_at TEXT,
   revoked_by TEXT
 );
--- A deposit is made by a key (key_id) or by a `claims login` (publisher_token_id and publisher_email, 012):
+-- A deposit is made by a key (key_id) or by an `odore login` (publisher_token_id and publisher_email, 012):
 -- the service writes exactly one of the two.
 CREATE TABLE IF NOT EXISTS deposits (
   deposit_id TEXT PRIMARY KEY,
@@ -252,6 +252,32 @@ CREATE TABLE IF NOT EXISTS release_objects (
   PRIMARY KEY (collection_key, version, object_id)
 );
 CREATE INDEX IF NOT EXISTS idx_robj_class ON release_objects (collection_key, version, class_name);
+CREATE INDEX IF NOT EXISTS idx_robj_object ON release_objects (object_id, collection_key);
+-- Prefixes declared per collection, and their history (013_collection_prefixes.sql, service/prefixes.py).
+CREATE TABLE IF NOT EXISTS collection_prefixes (
+  collection_key TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  expansion TEXT NOT NULL,
+  declared_at TEXT NOT NULL,
+  declared_by TEXT,
+  deposit_id TEXT,
+  source TEXT NOT NULL,
+  PRIMARY KEY (collection_key, prefix),
+  UNIQUE (collection_key, expansion)
+);
+CREATE TABLE IF NOT EXISTS collection_prefix_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  collection_key TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  expansion TEXT NOT NULL,
+  previous_expansion TEXT,
+  changed_at TEXT NOT NULL,
+  changed_by TEXT,
+  deposit_id TEXT,
+  source TEXT NOT NULL,
+  note TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cph_collection ON collection_prefix_history (collection_key, prefix);
 CREATE TABLE IF NOT EXISTS release_object_fields (
   collection_key TEXT NOT NULL,
   version TEXT NOT NULL,
@@ -325,8 +351,74 @@ CREATE TABLE IF NOT EXISTS collections (
   title TEXT NOT NULL,
   description TEXT,
   current_release_id TEXT,
-  updated_at TEXT DEFAULT (datetime('now'))
+  updated_at TEXT DEFAULT (datetime('now')),
+  organization TEXT
 );
+-- Users, organizations and collection docs (014_organizations.sql, service/orgs.py, service/collection_docs.py).
+CREATE TABLE IF NOT EXISTS users (
+  email TEXT PRIMARY KEY,
+  name TEXT,
+  personal_org TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organizations (
+  org_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS organization_members (
+  org_key TEXT NOT NULL,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL,
+  added_by TEXT,
+  added_at TEXT NOT NULL,
+  PRIMARY KEY (org_key, email)
+);
+CREATE INDEX IF NOT EXISTS idx_om_email ON organization_members (email);
+CREATE TABLE IF NOT EXISTS collection_docs (
+  collection_key TEXT NOT NULL,
+  page TEXT NOT NULL,
+  position INTEGER NOT NULL,
+  title TEXT NOT NULL,
+  markdown TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  file_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  updated_by TEXT,
+  PRIMARY KEY (collection_key, page)
+);
+CREATE TABLE IF NOT EXISTS collection_doc_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  collection_key TEXT NOT NULL,
+  page TEXT NOT NULL,
+  change_kind TEXT NOT NULL,
+  title TEXT,
+  markdown TEXT,
+  sha256 TEXT,
+  file_id TEXT,
+  changed_at TEXT NOT NULL,
+  changed_by TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_cdh_page ON collection_doc_history (collection_key, page);
+-- Stars and daily activity, for trending (015_stars_and_activity.sql, service/stars.py).
+CREATE TABLE IF NOT EXISTS collection_stars (
+  collection_key TEXT NOT NULL,
+  email TEXT NOT NULL,
+  starred_at TEXT NOT NULL,
+  PRIMARY KEY (collection_key, email)
+);
+CREATE INDEX IF NOT EXISTS idx_cs_email ON collection_stars (email, starred_at);
+CREATE TABLE IF NOT EXISTS collection_activity_daily (
+  collection_key TEXT NOT NULL,
+  day TEXT NOT NULL,
+  query_runs INTEGER NOT NULL DEFAULT 0,
+  new_stars INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (collection_key, day)
+);
+CREATE INDEX IF NOT EXISTS idx_cad_day ON collection_activity_daily (day);
 CREATE TABLE IF NOT EXISTS collection_releases (
   release_id TEXT PRIMARY KEY,
   collection_key TEXT NOT NULL,
@@ -389,6 +481,7 @@ CREATE TABLE IF NOT EXISTS release_mint_contexts (
   dataset_id TEXT NOT NULL,
   PRIMARY KEY (release_id, activity_id)
 );
+CREATE INDEX IF NOT EXISTS idx_rmc_activity ON release_mint_contexts (activity_id, release_id);
 CREATE TABLE IF NOT EXISTS result_rows (
   row_id INTEGER PRIMARY KEY AUTOINCREMENT,
   dataset_id TEXT NOT NULL,
@@ -491,6 +584,17 @@ class Dialect:
             "ON DUPLICATE KEY UPDATE times_seen = times_seen + 1, "
             "last_seen_at = UTC_TIMESTAMP()"
         )
+
+    @property
+    def bump_activity(self) -> str:
+        """Add to a collection's counters for one day (service/stars.py). Parameters: collection_key, day,
+        query_runs, new_stars, then query_runs and new_stars again (the amounts added to an existing row)."""
+        base = ("INSERT INTO collection_activity_daily (collection_key, day, query_runs, new_stars) "
+                "VALUES (?, ?, ?, ?) ")
+        if self.sqlite:
+            return base + ("ON CONFLICT(collection_key, day) DO UPDATE SET query_runs = query_runs + ?, "
+                           "new_stars = new_stars + ?")
+        return base + "ON DUPLICATE KEY UPDATE query_runs = query_runs + ?, new_stars = new_stars + ?"
 
     @property
     def insert_ref(self) -> str:
@@ -643,9 +747,14 @@ def _connect_sqlite(path: str | None) -> Connection:
     if "published_by" not in cols:
         raw.execute("ALTER TABLE collection_releases ADD COLUMN published_by TEXT")
         raw.execute("ALTER TABLE collection_releases ADD COLUMN publisher_token_id TEXT")
-    # ... and for DBs created before a `claims login` could deposit and open or close a release (012).
+    # ... and for DBs created before an `odore login` could deposit and open or close a release (012).
     _relax_not_null(raw, "deposits", "key_id")
     _relax_not_null(raw, "object_releases", "opened_by")
+    # ... and for DBs created before collections belonged to organizations (014).
+    cols = {r[1] for r in raw.execute("PRAGMA table_info(collections)")}
+    if "organization" not in cols:
+        raw.execute("ALTER TABLE collections ADD COLUMN organization TEXT")
+    raw.execute("CREATE INDEX IF NOT EXISTS idx_collections_org ON collections (organization)")
     return Connection(raw, "sqlite")
 
 

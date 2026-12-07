@@ -53,6 +53,35 @@ class PublishError(ValueError):
     """A release that cannot be published as specified."""
 
 
+def check_manifest_prefixes(col: Collection) -> dict:
+    """The manifest's prefixes, checked on their own before any work: their shape, one spelling per expansion, and
+    DAPPER's reserved prefixes. Whether they agree with what the collection already declares is checked when the
+    release is recorded (declare_manifest_prefixes)."""
+    from .. import prefixes as pfx
+
+    try:
+        wanted = pfx.parse_map(col.doc.get("prefixes"), f"{col.key} manifest prefixes")
+        problems = pfx.conflicts(col.key, {}, wanted)
+    except pfx.PrefixError as exc:
+        raise PublishError(str(exc)) from exc
+    if problems:
+        raise PublishError("; ".join(problems))
+    return wanted
+
+
+def declare_manifest_prefixes(con, col: Collection, by: str | None) -> list[str]:
+    """Record the manifest's `prefixes` on the collection, inside the caller's transaction, under the rules a
+    deposit's prefixes follow (docs/prefixes.md): a prefix redeclared with another expansion, a second spelling
+    of one expansion, or a reserved DAPPER prefix given another expansion is refused (PublishError)."""
+    from .. import prefixes as pfx
+
+    try:
+        return pfx.declare(con, col.key, pfx.parse_map(col.doc.get("prefixes"), f"{col.key} manifest prefixes"),
+                           by=by or "publisher", source="manifest")
+    except pfx.PrefixError as exc:
+        raise PublishError(str(exc)) from exc
+
+
 @dataclass
 class Publication:
     release_id: str
@@ -338,6 +367,7 @@ def publish(con, col: Collection, spec: dict, base: Path, *, allow_dirty: bool =
     step = progress or (lambda phase: None)
     target = target or SqlTarget(con)
     doc = col.doc
+    check_manifest_prefixes(col)
     dims_spec = doc["dataset_dimensions"]
     dim_names = [d["name"] for d in dims_spec]
     # Dimension values resolve through the collection's own vocabulary files alone.
@@ -453,7 +483,7 @@ def publish(con, col: Collection, spec: dict, base: Path, *, allow_dirty: bool =
     if refused:
         raise PublishError(f"{len(refused)} dimension value(s) resolve through no mapping and the "
                            f"manifest's `unmapped` policy refuses them: {', '.join(sorted(refused)[:10])}"
-                           f"{', ...' if len(refused) > 10 else ''}. Map them (claims vocab check --write-template).")
+                           f"{', ...' if len(refused) > 10 else ''}. Map them (odore vocab check --write-template).")
     if skipped:
         warnings.append(f"{len(skipped)} dataset(s) left out: their dimension values resolve through no mapping "
                         f"(`unmapped: skip`): {', '.join(sorted(skipped)[:5])}{', ...' if len(skipped) > 5 else ''}")
@@ -1130,6 +1160,7 @@ class SqlTarget:
                     "vocabulary": vocab.entries}
         with con:
             _store_objects(con, objects)
+            declare_manifest_prefixes(con, col, self.published_by)
             con.execute(
                 f"{con.dialect.insert_or_ignore} collection_releases (release_id, collection_key, version, manifest, "
                 "document, git_commit, published_by, publisher_token_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1139,9 +1170,14 @@ class SqlTarget:
                             [(release["id"], d) for d in dataset_ids])
             con.executemany(f"{con.dialect.insert_or_ignore} release_mint_contexts (release_id, activity_id, "
                             "dataset_id) VALUES (?, ?, ?)", [(release["id"], a, d) for a, d in contexts])
-            con.execute(
-                f"{con.dialect.insert_or_replace} collections (collection_key, title, description, current_release_id) "
-                "VALUES (?, ?, ?, ?)", (col.key, col.doc["title"], col.doc.get("description"), release["id"]))
+            # An update, not a replace: the row keeps its organization (service/orgs.py).
+            if con.execute("SELECT 1 FROM collections WHERE collection_key = ?", (col.key,)).fetchone():
+                con.execute("UPDATE collections SET title = ?, description = ?, current_release_id = ? "
+                            "WHERE collection_key = ?", (col.doc["title"], col.doc.get("description"), release["id"],
+                                                         col.key))
+            else:
+                con.execute("INSERT INTO collections (collection_key, title, description, current_release_id) "
+                            "VALUES (?, ?, ?, ?)", (col.key, col.doc["title"], col.doc.get("description"), release["id"]))
 
 
 # Parquet ingest ------------------------------------------------------------

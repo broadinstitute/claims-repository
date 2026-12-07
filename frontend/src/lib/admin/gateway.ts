@@ -14,8 +14,9 @@ function secret() {
 }
 
 // admin_read: GET proxy; admin_write: the registration, deposit key and token POSTs; auth_event: sign-in audit;
-// device_approve: looking up, approving and denying a CLI sign-in. The API accepts each purpose only on its own routes.
-export type Purpose = "admin_read" | "admin_write" | "auth_event" | "device_approve";
+// device_approve: looking up, approving and denying a CLI sign-in; user_read / user_write: a signed-in person's own
+// account routes (/v1/account, src/lib/account/api.ts). The API accepts each purpose only on its own routes.
+export type Purpose = "admin_read" | "admin_write" | "auth_event" | "device_approve" | "user_read" | "user_write";
 
 export async function assertion(subject: string, purpose: Purpose, claims: Record<string, unknown> = {}) {
   return new SignJWT({ purpose, ...claims })

@@ -56,7 +56,7 @@ description: >-
   attribution and provenance are Edge relationships. Causal content is not an
   Edge: a CausalLink is a Proposition, so it can be assessed and evidenced.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

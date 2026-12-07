@@ -1,7 +1,7 @@
 # Publishing a new PIGEAN run as a collection
 
 A self-contained guide for whoever (person or agent) runs PIGEAN on a server and turns the results into a
-new claims collection with the `claims` CLI. It covers four things:
+new odore collection with the `odore` CLI. It covers four things:
 
 1. Set up the CLI on the server.
 2. Lay out the run's result files on S3 so the CLI can read them.
@@ -13,8 +13,8 @@ Every command here was run end to end on 2026-11-24 against the existing PIGEAN 
 full reference.
 
 **What works today.** The CLI publishes into a *local deployment*: a SQLite control database plus a
-Parquet index on the server's disk, which `claims serve` serves over HTTP. Publishing into the shared QA
-service is the same command with `--api qa --index-to s3://...`, after a `claims login` (device-code sign-in, so it works on
+Parquet index on the server's disk, which `odore serve` serves over HTTP. Publishing into the shared QA
+service is the same command with `--api qa --index-to s3://...`, after an `odore login` (device-code sign-in, so it works on
 a remote machine; see [cli-login.md](cli-login.md) and
 [publishing-to-a-deployment.md](publishing-to-a-deployment.md)). Everything you prepare here (the S3
 layout and the collection directory) carries over unchanged, because both paths read the same
@@ -53,7 +53,7 @@ runs and only the suggestions are missing. To get them, clone
 Check the install (this reads no data):
 
 ```bash
-./bin/claims collection validate ../kpn-dapper-toolkit/collections/pigean
+./bin/odore collection validate ../kpn-dapper-toolkit/collections/pigean
 ```
 
 If a package is missing, the CLI prints the `pip install` command to run.
@@ -133,7 +133,7 @@ Genes are HGNC symbols (`HGNC.SYMBOL:{value}`). Example rows from the existing r
 - **Upload a trait only when it is complete** (write locally, then `aws s3 cp`), so a plan never sees a
   half-written file.
 - **Record the run**: PIGEAN version or commit, command line, parameters, gene-set library and its version,
-  and finish date. `claims provenance draft` turns these into the collection's provenance document
+  and finish date. `odore provenance draft` turns these into the collection's provenance document
   (section 3).
 
 ---
@@ -163,9 +163,9 @@ Then, from `~/src/claims-repository`:
 
 ```bash
 C=../kpn-dapper-toolkit/collections/pigean-<library>
-./bin/claims collection validate $C                 # manifest, templates, queries; reads no data
-./bin/claims sources check s3://<bucket>/pigean-<run-name>/
-./bin/claims vocab check $C                         # trait keys against the mapping; samples gene values
+./bin/odore collection validate $C                 # manifest, templates, queries; reads no data
+./bin/odore sources check s3://<bucket>/pigean-<run-name>/
+./bin/odore vocab check $C                         # trait keys against the mapping; samples gene values
 ```
 
 `vocab check` lists trait keys the mapping does not cover. They are kept as given (`unmapped: keep-raw`).
@@ -183,11 +183,11 @@ Plan a small release first. Planning lists the files and writes `releases/<versi
 file contents:
 
 ```bash
-./bin/claims release plan $C --version 2026.12.0 --only IBD,HEIGHT
-./bin/claims release publish $C 2026.12.0 --first 1        # one dataset; not served yet
-./bin/claims release status $C 2026.12.0
-./bin/claims release publish $C 2026.12.0                  # resumes and finishes
-./bin/claims query run pigean-<library> top-genes-with-sets \
+./bin/odore release plan $C --version 2026.12.0 --only IBD,HEIGHT
+./bin/odore release publish $C 2026.12.0 --first 1        # one dataset; not served yet
+./bin/odore release status $C 2026.12.0
+./bin/odore release publish $C 2026.12.0                  # resumes and finishes
+./bin/odore query run pigean-<library> top-genes-with-sets \
   --var trait=IBD --var priorMax=0.5 --var topGenes=5 --var setsPerGene=2
 ```
 
@@ -203,8 +203,8 @@ and publish it with parallel workers. `--workdir` should be on a disk with room 
 at a time:
 
 ```bash
-./bin/claims release plan $C --version 2026.12.1
-./bin/claims release publish $C 2026.12.1 --workers 4 --workdir $HOME/claims-local/work
+./bin/odore release plan $C --version 2026.12.1
+./bin/odore release publish $C 2026.12.1 --workers 4 --workdir $HOME/claims-local/work
 ```
 
 For scale: the existing run of 1,444 datasets took about 3 hours and gives an index of about 0.9 GB.
@@ -217,10 +217,10 @@ dataset's Parquet index goes to that bucket, and QA records only where it is; th
 published it ([publishing-to-a-deployment.md](publishing-to-a-deployment.md)):
 
 ```bash
-./bin/claims login                                          # approve the code in the admin console
+./bin/odore login                                          # approve the code in the admin console
 I=s3://cyaka-claims-index-test/pigean-<library>             # QA's test bucket
-./bin/claims release publish $C 2026.12.1 --api qa --index-to $I --first 1
-./bin/claims release publish $C 2026.12.1 --api qa --index-to $I --workers 4 --workdir $HOME/claims-local/work
+./bin/odore release publish $C 2026.12.1 --api qa --index-to $I --first 1
+./bin/odore release publish $C 2026.12.1 --api qa --index-to $I --workers 4 --workdir $HOME/claims-local/work
 ```
 
 QA and prod share one database, so a release published into QA is listed by prod as well.
@@ -228,7 +228,7 @@ QA and prod share one database, so a release published into QA is listed by prod
 Serve the deployment and use the API:
 
 ```bash
-./bin/claims serve --port 8110
+./bin/odore serve --port 8110
 curl -s localhost:8110/v1/collections/pigean-<library>
 curl -s localhost:8110/v1/queries
 curl -s -X POST localhost:8110/v1/collections/pigean-<library>/queries/top-genes-with-sets:run \
@@ -242,7 +242,7 @@ query has served it.
 Optionally, attach provenance for the run before the full release:
 
 ```bash
-./bin/claims provenance draft $C 2026.12.1 --name "PIGEAN run over <library>" --software PIGEAN \
+./bin/odore provenance draft $C 2026.12.1 --name "PIGEAN run over <library>" --software PIGEAN \
   --software-version "<version>" --date <finish time, e.g. 2026-12-01T00:00:00Z> --command "<command>"
 ```
 

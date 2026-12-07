@@ -15,7 +15,8 @@ An assertion must carry:
            sign-in audit, "device_approve" for looking up, approving and
            denying a CLI sign-in (service/device_login.py)
 For admin_read, admin_write and device_approve: email + email_verified true. Which emails are
-admins is the console's decision alone: only its server holds the secret, so
+admins is the console's decision alone (the API's CLAIMS_ADMIN_EMAILS, service/orgs.py,
+decides only who may publish to a legacy collection): only its server holds the secret, so
 an assertion it signed already names an approved admin (a second list here
 would protect nothing against a leaked secret, which can name any email). A
 purpose is
@@ -23,6 +24,16 @@ never accepted in place of another: a read assertion cannot call a write
 route, nor a write assertion a read route. The registration routes are
 additionally off unless the API process sets CLAIMS_COLLECTION_ROOTS
 (service/admin.py); the deposit-key routes are not.
+
+The account API (/v1/account/*, service/account.py) is a separate set of
+purposes, signed with the same secret by the site's server for ANY signed-in
+Google user (no admin list): "user_read" for its GET routes, "user_write" for
+its POST routes, and "device_approve" for a user approving or denying their
+own CLI sign-in. For these, the user is `sub` (lower-cased), and the assertion
+must carry `email_verified: true`; an `email` claim, when present, must be the
+same address. An account assertion never opens an admin route: user_read and
+user_write are accepted only on /v1/account routes, and the admin read and
+write purposes are not accepted there.
 """
 from __future__ import annotations
 
@@ -89,3 +100,33 @@ def require_device_approve(request: Request) -> dict:
 def require_auth_event(request: Request) -> dict:
     """FastAPI dependency for the console's sign-in audit writes."""
     return _claims(request, "auth_event")
+
+
+# --- the account API (any signed-in user) ---------------------------------------------------------------------
+
+def _user(request: Request, purpose: str) -> dict:
+    claims = _claims(request, purpose)
+    email = str(claims.get("sub") or "").strip().lower()
+    if not email or "@" not in email or claims.get("email_verified") is not True:
+        raise HTTPException(status_code=403, detail="Account assertion has no verified email.")
+    claimed = claims.get("email")
+    if claimed is not None and str(claimed).strip().lower() != email:
+        raise HTTPException(status_code=403, detail="Account assertion names two different emails.")
+    name = claims.get("name")
+    return {"email": email, "name": name if isinstance(name, str) else None}
+
+
+def require_user_read(request: Request) -> dict:
+    """FastAPI dependency for the account API's reads: {email, name} of a verified Google user."""
+    return _user(request, "user_read")
+
+
+def require_user_write(request: Request) -> dict:
+    """FastAPI dependency for the account API's writes (organizations and members)."""
+    return _user(request, "user_write")
+
+
+def require_user_device(request: Request) -> dict:
+    """FastAPI dependency for a user approving or denying their own CLI sign-in (purpose device_approve, the
+    approver is `sub`)."""
+    return _user(request, "device_approve")

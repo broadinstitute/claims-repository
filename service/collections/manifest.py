@@ -131,8 +131,36 @@ def load_collection(root: Path | str) -> Collection:
         if q.doc["query"] in col.queries:
             raise ManifestError(f"query {q.doc['query']!r} is defined twice")
         col.queries[q.doc["query"]] = q
+    pages = [d["page"] for d in manifest.doc.get("docs") or []]
+    if len(set(pages)) != len(pages):
+        raise ManifestError(f"docs: a page is listed twice ({sorted(p for p in set(pages) if pages.count(p) > 1)})")
     (check_object_collection if objects else check_collection)(col)
     return col
+
+
+MAX_DOC_BYTES = 200_000  # service/collection_docs.py refuses a larger page
+
+
+def doc_pages(col: Collection) -> list[dict]:
+    """The collection's docs pages as a push sends them: [{page, title, markdown}], in the manifest's order. Each
+    file must be UTF-8 markdown inside the collection directory, at most MAX_DOC_BYTES. Read only where the
+    collection directory is (the CLI): a publish bundle on the API holds no docs files."""
+    out = []
+    for entry in col.doc.get("docs") or []:
+        path = (col.root / entry["path"]).resolve()
+        if not path.is_relative_to(col.root):
+            raise ManifestError(f"docs: {entry['path']} is outside the collection directory {col.root}")
+        if not path.is_file():
+            raise ManifestError(f"docs: missing file {path}")
+        data = path.read_bytes()
+        if len(data) > MAX_DOC_BYTES:
+            raise ManifestError(f"docs: {entry['path']} is {len(data):,} bytes; a page is at most {MAX_DOC_BYTES:,}")
+        try:
+            markdown = data.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ManifestError(f"docs: {entry['path']} is not UTF-8 text") from exc
+        out.append({"page": entry["page"], "title": entry["title"], "markdown": markdown})
+    return out
 
 
 def object_fields(doc: dict) -> set[str]:

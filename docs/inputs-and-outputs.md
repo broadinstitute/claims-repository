@@ -255,12 +255,12 @@ with no endpoint tied to claims or propositions:
 
 | Endpoint | Question it answers |
 |---|---|
-| `GET /v1/objects/{id}` | Dereference ANY dapper ID (the resolver): consistent presentation for every class; JSON, or a browser landing page whose references are resolver links |
+| `GET /v1/objects/{id}` | Dereference ANY dapper ID (the resolver): consistent presentation for every class; JSON (with `collections` and `links`, computed per request: [prefixes.md](prefixes.md)), or a browser landing page whose references are resolver links |
 | `GET /v1/objects` | Browse stored objects, optionally one `class_name` |
 | `GET /v1/objects/search` | `references=<id>` (objects pointing at it: the claims assessing a proposition, everything about a GeneSet, ...), `q` (statement/name/description text), `match=slot:value` (exact string slot) — **no metric filters** |
 | `POST /v1/objects:batchGet` | Many objects by id in one call (up to 500): `{"objects": {id: document}, "missing": [id]}`. A plain read; an implied claim nothing has asserted is missing, not minted |
 | `GET /v1/objects/{id}/lineage?depth=N` | One object's lineage as nodes and edges: what it references (its slots and its deposited edges such as `used_edges`), to depth 1–3, and what references it (depth 1). Edges name the slot or edge class; at most 500 nodes, with `truncated` |
-| `GET /v1/vocabulary` | What can be asked: categories, predicates, methods, metric semantics, identifier resolution (prefixes + resolver template) |
+| `GET /v1/vocabulary` | What can be asked: categories, predicates, methods, metric semantics, identifier resolution (DAPPER's reserved prefixes + resolver template; other prefixes are per collection, [prefixes.md](prefixes.md)) |
 | `GET /v1/docs`, `/v1/openapi.yaml` | The browsable REST contract |
 
 Why one general surface instead of per-class endpoints: the store is
@@ -294,18 +294,21 @@ curl "$API/v1/objects/dapper:KnowledgeGap.zNV20nhHamt-a4CeAktQQPoAivOJe6xk/linea
 
 ## 4.5 Deposits into a collection, and catalog releases (2026-11-18)
 
-A deposit names no collection by default, and then behaves as above: REVEAL's
-job results go in this way. A deposit may instead name an **object
-collection** (a collection whose releases are built from deposits, not from
-result files; docs/collections.md §13) and one of its open releases. Its
-objects are stored exactly as they would be without a collection (same ids,
-same receipt: `stored_differs`, `unresolved_references`), and also become
-members of that release, which the collection's named queries read once the
-release is closed.
+Every deposit names a collection (since 2026-12-06; [prefixes.md](prefixes.md)).
+A deposit that names none is refused (400). Before that, a deposit could name
+none, and REVEAL's job results went in that way: REVEAL must name a collection
+before this version is deployed. A deposit names an **object collection** (a
+collection whose releases are built from deposits, not from result files;
+docs/collections.md §13) and one of its open releases. Its objects are stored
+exactly as before (same ids, same receipt: `stored_differs`,
+`unresolved_references`), and become members of that release, which the
+collection's named queries read once the release is closed. A document's
+`prefixes` map is declared on the collection, and every CURIE in an object's
+identifier slots must use a prefix the collection declares.
 
 - **Grants.** A key may write into a collection only if it was granted that
   collection in the admin console (Deposit keys → Collections). Without the
-  grant it gets 403 for the collection, and can still deposit with none.
+  grant it gets 403 for the collection.
 - **Parts.** A catalog over 1,000 objects or 16 MB goes in several deposits:
 
 ```bash
@@ -324,7 +327,9 @@ curl -X POST "$API/v1/collections/dismech/queries/gaps-by-disease:run" \
 
 - **Receipts.** A deposit into a collection reports `collection: {key,
   release, state, objects}`; `GET /v1/deposits/{id}` and `GET /v1/deposits`
-  report `{key, release, release_id, state}` (null without a collection).
+  report `{key, release, release_id, state}` (null for a deposit made before
+  every deposit named a collection). A receipt's `collection.prefixes_declared`
+  lists the prefixes the deposit added to the collection, when it added any.
 - A deposit that names a collection with no open release is refused (409).
   A job that wants its result in a collection must therefore deposit while a
   release of it is open.

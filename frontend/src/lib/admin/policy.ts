@@ -8,6 +8,17 @@ export function allowedAdmin(email: unknown, verified: unknown, list: string | u
   return (list ?? "").split(",").map(e => e.trim().toLowerCase()).filter(Boolean).includes(wanted);
 }
 
+/**
+ * Who may sign in to the site: any Google account whose email Google has verified. Signing in grants nothing by
+ * itself: the admin console still requires allowedAdmin (ADMIN_EMAILS) on every request, and the API decides what
+ * a user may see or change in their organizations.
+ */
+export function allowedUser(email: unknown, verified: unknown): boolean {
+  if (typeof email !== "string" || verified !== true) return false;
+  const value = email.trim();
+  return value.length > 2 && value.length <= 254 && /^[^\s@]+@[^\s@]+$/.test(value);
+}
+
 type Env = Record<string, string | undefined>;
 
 /** Sign-in is skipped only by an explicit flag in `next dev`, never on Vercel or in a build. */
@@ -90,4 +101,30 @@ export function sameOrigin(origin: string | null | undefined, host: string | nul
   if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
   if (parsed.origin !== origin) return false;
   return parsed.host === host;
+}
+
+/** Where /signin may return to: a path on this site outside /api, never another origin. Default /account. */
+export function safeReturn(next: unknown): string {
+  if (typeof next !== "string" || !next.startsWith("/") || next.startsWith("//") || /[\\\s]/.test(next)) return "/account";
+  if (!/^\/[A-Za-z0-9/_.-]*(\?[A-Za-z0-9=&_.%-]*)?$/.test(next) || /(^|\/)\.\.?(\/|\?|$)/.test(next)) return "/account";
+  if (next === "/api" || next.startsWith("/api/") || next.startsWith("/signin")) return "/account";
+  return next;
+}
+
+// Account (user API) inputs, checked before anything is signed and sent.
+/** An organization key: the same pattern as a collection key, at most 64 characters. */
+export const ORG_KEY = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+export const validOrgKey = (value: unknown): value is string => typeof value === "string" && ORG_KEY.test(value);
+export const ROLES = ["owner", "member"] as const;
+export type Role = (typeof ROLES)[number];
+export const validRole = (value: unknown): value is Role => value === "owner" || value === "member";
+/** An email to add to an organization, lower-cased; null when it is not one. */
+export function normalizeEmail(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const email = value.trim().toLowerCase();
+  return email.length <= 254 && /^[^\s@/?#\\]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email) ? email : null;
+}
+/** A suggested organization key for a name: "Broad Genomics Lab" -> "broad-genomics-lab". */
+export function orgKeyFrom(name: string): string {
+  return name.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64).replace(/-+$/, "");
 }

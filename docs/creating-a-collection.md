@@ -1,6 +1,6 @@
 # Creating a collection
 
-> **Status (2026-11-24): partly built.** The `claims` CLI (`bin/claims`) and a Parquet result store
+> **Status (2026-11-24): partly built.** The `odore` CLI (`bin/odore`) and a Parquet result store
 > exist in this repository, and the walk below was re-run from a fresh clone on 2026-11-24; the commands
 > marked *planned* below do not exist yet.
 > [What exists today](#what-exists-today) says which is which. The worked example uses the real
@@ -61,7 +61,7 @@ export CLAIMS_DB=$HOME/claims-local/claims.db CLAIMS_INDEX_DIR=$HOME/claims-loca
 ```
 
 The CLI refuses the repository's own `claims.db` and refuses to run when `CLAIMS_MYSQL_HOST` is set: it
-writes only to a local deployment. `claims serve --port <port>` serves that deployment over HTTP
+writes only to a local deployment. `odore serve --port <port>` serves that deployment over HTTP
 (default port 8100).
 
 Trait suggestions in `collection init` and `vocab check` read a KPN trait release file from a
@@ -69,8 +69,8 @@ Trait suggestions in `collection init` and `vocab check` read a KPN trait releas
 (or `--traits`) at `versions/trait/v0.0.2/kpn_trait_collection.yaml` in that clone. Without it the commands
 still run and only the suggestions are missing.
 
-`claims login` signs in to a deployed API with a device code ([cli-login.md](cli-login.md)), and
-`claims release publish ... --api qa` then publishes a release into it
+`odore login` signs in to a deployed API with a device code ([cli-login.md](cli-login.md)), and
+`odore release publish ... --api qa` then publishes a release into it
 ([publishing-to-a-deployment.md](publishing-to-a-deployment.md)).
 
 ### Starting from an existing collection
@@ -92,9 +92,9 @@ Then, before planning a release:
   collection's identity: claim ids depend on it, so a copy that keeps `pigean` collides with the
   published collection. Choose it once.
 - **`source.yaml`**: point `location:` and `path:` at the new files, and update `run:`.
-- **Vocabulary**: run `claims vocab check my-collection` (Step 4). The copied `mappings/` cover the
+- **Vocabulary**: run `odore vocab check my-collection` (Step 4). The copied `mappings/` cover the
   traits of the original run; new keys show as unmapped.
-- Everything else (templates, queries, tier rules) carries over. Run `claims collection validate`, then
+- Everything else (templates, queries, tier rules) carries over. Run `odore collection validate`, then
   continue at Step 8.
 
 ---
@@ -133,7 +133,7 @@ Do not add a lifecycle rule that expires versions a published release cites.
 **Check access before anything else:**
 
 ```bash
-claims sources check s3://dig-pigean-paper-regression-2/out/falcon/
+odore sources check s3://dig-pigean-paper-regression-2/out/falcon/
 ```
 
 ```text
@@ -164,7 +164,7 @@ It reads the start of each file (8 MB by default), works out the path pattern, w
 identifiers and the metrics, and writes a draft for you to finish.
 
 ```bash
-claims collection init pigean --handle pigean --method PIGEAN \
+odore collection init pigean --handle pigean --method PIGEAN \
   --title "PIGEAN gene and gene-set associations" \
   --source s3://dig-pigean-paper-regression-2/out/falcon/ \
   --sample gene_stats=combined_gene_stats/mouse_msigdb/portal/IBD/combined_gene_stats.json \
@@ -183,7 +183,7 @@ row kind     gene_trait: Gene (gene) -> Trait; metrics prior, combined, huge_sco
 row kind     gene_set_trait: GeneSet (gene_set) -> Trait; metrics beta, beta_uncorrected, n, sigma
 edge kind    member_of: Gene -> GeneSet
 wrote        pigean/ (collection.yaml, source.yaml, 3 templates, 1 query, GUIDE.md)
-next         read pigean/GUIDE.md, finish the TODOs, then: claims collection validate pigean
+next         read pigean/GUIDE.md, finish the TODOs, then: odore collection validate pigean
 ```
 
 What it worked out, and how:
@@ -212,8 +212,8 @@ pigean/
   releases/              # one file per planned release
 ```
 
-Every value the files could not tell it is a `TODO`. `claims collection validate` lists the ones left, and
-`claims release publish` refuses a collection with any left (`--allow-draft` overrides that for a test
+Every value the files could not tell it is a `TODO`. `odore collection validate` lists the ones left, and
+`odore release publish` refuses a collection with any left (`--allow-draft` overrides that for a test
 deployment). Keep this directory in git: review of a change to it is the governance step.
 
 ---
@@ -359,7 +359,7 @@ in a methods section. Only you know what your numbers mean.
 ### Check the vocabulary against your data
 
 ```bash
-claims vocab check pigean
+odore vocab check pigean
 ```
 
 ```text
@@ -390,7 +390,7 @@ mapping makes every claim of that dataset name the wrong trait, so nothing is ma
 ### Map what you can
 
 ```bash
-claims vocab check pigean --write-template --fill-from-suggestions 0.99
+odore vocab check pigean --write-template --fill-from-suggestions 0.99
 ```
 
 This writes every key into `mappings/trait.tsv`. A key the release names exactly (as a legacy, PIGEAN or
@@ -427,7 +427,7 @@ file it read, with its sha256.
 `collection init` already wrote default templates. To regenerate them after editing the manifest:
 
 ```bash
-claims templates generate pigean
+odore templates generate pigean
 ```
 
 ```text
@@ -584,7 +584,7 @@ add or correct provenance in any later release without re-reading a file.
 No document yet? Draft one from a planned release:
 
 ```bash
-claims provenance draft pigean 2026.11.1 --name "PIGEAN run over mouse_msigdb" --software PIGEAN \
+odore provenance draft pigean 2026.11.1 --name "PIGEAN run over mouse_msigdb" --software PIGEAN \
   --software-version "<version>" --date 2026-10-14T00:00:00Z --command "<how it was run>"
 ```
 
@@ -603,7 +603,7 @@ indexer scans, and reference it by `url`.
 ## Step 7. Validate
 
 ```bash
-claims collection validate pigean
+odore collection validate pigean
 ```
 
 ```text
@@ -623,7 +623,7 @@ A release is one immutable version of the collection: these templates, over thes
 `plan` reads everything and writes nothing.
 
 ```bash
-claims release plan pigean --version 2026.11.1 \
+odore release plan pigean --version 2026.11.1 \
   --where 'gene_phenotype: combined > 0.5' \
   --where 'gene_set_phenotype: beta_uncorrected > 0.01'
 ```
@@ -666,13 +666,13 @@ threshold.
 ## Step 9. Publish
 
 ```bash
-claims release publish pigean 2026.11.1 --first 25
+odore release publish pigean 2026.11.1 --first 25
 ```
 
 The release is not served until every dataset is in, so you can check a first batch safely.
 
 ```bash
-claims release status pigean 2026.11.1
+odore release status pigean 2026.11.1
 ```
 
 ```text
@@ -681,7 +681,7 @@ pigean 2026.11.1   ingesting   25 / 1,444 datasets   8,288 rows, 386,684 edges
 ```
 
 ```bash
-claims release publish pigean 2026.11.1 --continue --workers 4
+odore release publish pigean 2026.11.1 --continue --workers 4
 ```
 
 ```text
@@ -700,13 +700,13 @@ retried without loss.
 **Discover what the collection holds:**
 
 ```bash
-curl https://api-qa.hugeampkpnbi.org/api/claims/v1/collections/pigean
+curl https://api-qa.hugeampkpnbi.org/api/opendore/v1/collections/pigean
 ```
 
 **Run a query:**
 
 ```bash
-claims query run pigean top-genes-with-sets --var trait=IBD --var priorMax=0.5 --var topGenes=5 --var setsPerGene=2
+odore query run pigean top-genes-with-sets --var trait=IBD --var priorMax=0.5 --var topGenes=5 --var setsPerGene=2
 ```
 
 ```text
@@ -721,7 +721,7 @@ SLC7A10   ...
 The same query over REST:
 
 ```bash
-curl -X POST https://api-qa.hugeampkpnbi.org/api/claims/v1/collections/pigean/queries/top-genes-with-sets:run \
+curl -X POST https://api-qa.hugeampkpnbi.org/api/opendore/v1/collections/pigean/queries/top-genes-with-sets:run \
   -H 'Content-Type: application/json' -d '{"variables": {"trait": "IBD", "priorMax": 0.5, "topGenes": 5, "setsPerGene": 2}}'
 ```
 
@@ -747,7 +747,7 @@ compares the new version with the current one. (The outputs in this step and the
 illustrative; no second PIGEAN version exists.)
 
 ```bash
-claims release plan pigean --version 2026.12.0 --where 'gene_phenotype: combined > 0.3'
+odore release plan pigean --version 2026.12.0 --where 'gene_phenotype: combined > 0.3'
 ```
 
 ```text
@@ -758,7 +758,7 @@ claims       1,965,802 kept with the same ids    +569,240 new    0 re-addressed
 ```
 
 ```bash
-claims release publish pigean 2026.12.0
+odore release publish pigean 2026.12.0
 ```
 
 Claim ids depend only on the row, the file bytes and the template, so unchanged rows keep their ids
@@ -769,7 +769,7 @@ anything is written.
 **Retire a version you no longer serve:**
 
 ```bash
-claims release retire pigean 2026.11.1
+odore release retire pigean 2026.11.1
 ```
 
 ```text
@@ -787,7 +787,7 @@ copies of the same rows.
 ## Step 12. Keep your sources honest
 
 ```bash
-claims sources verify pigean
+odore sources verify pigean
 ```
 
 ```text
@@ -829,26 +829,26 @@ longer be checked against the source. To fix it, publish a new version that poin
 
 ## What exists today
 
-A local stack: `bin/claims` (package `claims_cli/`) over a control-plane SQLite file and a Parquet index
+A local stack: `bin/odore` (package `odore_cli/`) over a control-plane SQLite file and a Parquet index
 (`service/collections/store.py`, queried with DuckDB). It was tested end to end on the PIGEAN run: a local
 publish of IBD, HEIGHT and Migraine, read straight from S3, gives the same 24,372 claim ids, dataset ids
 and query answers as release 2026.11.1 on QA.
 
 | Step | Command | State |
 | --- | --- | --- |
-| 0 | setup, `claims login` | setup built (`requirements-cli.txt`); `claims login`, `whoami` and `logout` built (device code, docs/cli-login.md). The local CLI writes to the deployment named by `--db` and `--index-dir` (or `CLAIMS_DB` and `CLAIMS_INDEX_DIR`), and refuses to run when `CLAIMS_MYSQL_HOST` is set. |
-| 1 | `claims sources check` | built (S3 through the aws CLI) |
-| 2 | `claims collection init` | built: samples files from S3, infers the path pattern, row and edge kinds, identifiers and metrics, writes a draft with `TODO`s and a `GUIDE.md` |
+| 0 | setup, `odore login` | setup built (`requirements-cli.txt`); `odore login`, `whoami` and `logout` built (device code, docs/cli-login.md). The local CLI writes to the deployment named by `--db` and `--index-dir` (or `CLAIMS_DB` and `CLAIMS_INDEX_DIR`), and refuses to run when `CLAIMS_MYSQL_HOST` is set. |
+| 1 | `odore sources check` | built (S3 through the aws CLI) |
+| 2 | `odore collection init` | built: samples files from S3, infers the path pattern, row and edge kinds, identifiers and metrics, writes a draft with `TODO`s and a `GUIDE.md` |
 | 3 | `source.yaml` | built: location, path pattern, roles with `optional` and `requires`, `run`, `where` |
-| 4 | `claims vocab check` | built: dimension values against the collection's mappings, with suggestions from a KPN trait release file; `--write-template`; entity value checks on samples. `mappings` and `unmapped` (keep-raw, refuse, skip) are applied by `plan` and `publish`. |
-| 5 | `claims templates generate` | built: measurement claims per row kind, roster claims per minted set; tiers are added by hand |
-| 6 | about block, provenance | `owners`, `methods`, `attribution`, `assumptions` exist; `license` is planned. Provenance by `path` or `url` is built, with `claims provenance draft`. |
-| 7 | `claims collection validate` | built |
-| 8 | `claims release plan` | built: lists the source, groups files into datasets, checks the vocabulary, writes `releases/<version>.yaml` without reading file contents. Sample claims and a version diff are planned. |
-| 9 | `claims release publish`, `release status` | built: `--first`, `--workers`, resumable; each file's sha256 is computed when it is first read and pinned (`<index>/sources/pins.jsonl`). |
-| 10 | `claims query run`, `claims serve` | built, locally or against a deployed `--api` |
-| 11 | `claims release retire` | planned. New versions publish, and datasets shared with an earlier version are not read again. |
-| 12 | `claims sources verify` | built (size and ETag against the pins) |
+| 4 | `odore vocab check` | built: dimension values against the collection's mappings, with suggestions from a KPN trait release file; `--write-template`; entity value checks on samples. `mappings` and `unmapped` (keep-raw, refuse, skip) are applied by `plan` and `publish`. |
+| 5 | `odore templates generate` | built: measurement claims per row kind, roster claims per minted set; tiers are added by hand |
+| 6 | about block, provenance | `owners`, `methods`, `attribution`, `assumptions` exist; `license` is planned. Provenance by `path` or `url` is built, with `odore provenance draft`. |
+| 7 | `odore collection validate` | built |
+| 8 | `odore release plan` | built: lists the source, groups files into datasets, checks the vocabulary, writes `releases/<version>.yaml` without reading file contents. Sample claims and a version diff are planned. |
+| 9 | `odore release publish`, `release status` | built: `--first`, `--workers`, resumable; each file's sha256 is computed when it is first read and pinned (`<index>/sources/pins.jsonl`). |
+| 10 | `odore query run`, `odore serve` | built, locally or against a deployed `--api` |
+| 11 | `odore release retire` | planned. New versions publish, and datasets shared with an earlier version are not read again. |
+| 12 | `odore sources verify` | built (size and ETag against the pins) |
 
 With the Parquet store, a claim's propositions, scores, evidence and gene set are stored the first time
 the claim is served, not at publish. A never-served object is therefore not returned by

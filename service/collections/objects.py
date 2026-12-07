@@ -9,11 +9,12 @@ held left as stored), and membership in the release is a record beside them.
 
 Life of a release:
 1. The collection's definition (manifest, query templates, vocabulary files)
-   is registered from its directory: `claims objects register` with a login
+   is registered from its directory: `odore objects register` with a login
    (POST /v1/publish/objects/{c}:register), or scripts/publish_collection.py
    on the database.
-2. A key granted the collection, or a `claims login` (any collection), opens a
-   release: POST /v1/collections/{c}/releases {"version": ...}.
+2. A key granted the collection, or an `odore login` of a member of the
+   collection's organization (service/orgs.py), opens a release:
+   POST /v1/collections/{c}/releases {"version": ...}.
 3. Deposits naming the collection and that release add their objects (any
    number of parts; resending a part changes nothing).
 4. Closing it mints the release's DAPPER ResultCollection (its members, the
@@ -46,7 +47,7 @@ class ReleaseError(ValueError):
 
 
 class NotGranted(PermissionError):
-    """The key was not granted the collection (403). A login needs no grant."""
+    """The key was not granted the collection, or the login's email is not a member of its organization (403)."""
 
 
 def is_objects(record: dict) -> bool:
@@ -100,8 +101,12 @@ def build_definition(col: Collection, prefix: str | None = None) -> tuple[dict, 
 
 def store_definition(con, col: Collection, record: dict, files: dict, git_commit: str | None) -> dict:
     """Record a definition (build_definition) as the collection's: replaces any registered one. No commit."""
-    from .publish import _store_objects
+    from .publish import _store_objects, declare_manifest_prefixes
 
+    try:
+        declare_manifest_prefixes(con, col, None)
+    except ValueError as exc:  # PublishError: a manifest prefix the collection refuses
+        raise ManifestError(str(exc)) from exc
     _store_objects(con, files)
     con.execute("DELETE FROM object_collections WHERE collection_key = ?", (col.key,))
     con.execute("INSERT INTO object_collections (collection_key, definition, git_commit) VALUES (?, ?, ?)",
@@ -149,9 +154,16 @@ def _state(row) -> dict:
 def _granted(con, depositor: dict, key: str) -> None:
     from .. import api_keys
 
-    if api_keys.is_login(depositor) and not api_keys.still_valid(con, depositor):
-        # re-checked inside the open/close transaction, as a deposit re-checks it (api_keys.still_valid)
-        raise NotGranted("this claims login was revoked or has expired: run `claims login` again")
+    if api_keys.is_login(depositor):
+        if not api_keys.still_valid(con, depositor):
+            # re-checked inside the open/close transaction, as a deposit re-checks it (api_keys.still_valid)
+            raise NotGranted("this odore login was revoked or has expired: run `odore login` again")
+        from .. import orgs
+
+        refusal = orgs.login_refusal(con, depositor["email"], key)  # the collection's organization decides
+        if refusal is not None:
+            raise NotGranted(refusal)
+        return
     if not api_keys.has_grant(con, depositor, key):
         raise NotGranted(f"this key may not write into the collection {key!r}: grant it in the admin console")
 
@@ -512,6 +524,34 @@ def describe(con, key: str, rel, record: dict) -> dict:
         "queries": sorted(record["queries"]),
         "vocabulary": sorted((record.get("mappings") or {})),
         "dapper_document": f"/v1/collections/{key}/releases/{rel['version']}/document",
+    }
+
+
+def describe_unreleased(con, key: str, release: str | None = None) -> dict | None:
+    """An object collection that is registered but has no closed release (its releases are open, or none is
+    opened yet), described from its definition; None when there is no such collection, or when `release` names
+    one it does not have open."""
+    record = definition(con, key)
+    if record is None or con.execute("SELECT current_release_id FROM collections WHERE collection_key = ? AND "
+                                     "current_release_id IS NOT NULL", (key,)).fetchone():
+        return None
+    rows = con.execute("SELECT * FROM object_releases WHERE collection_key = ? ORDER BY opened_at, version",
+                       (key,)).fetchall()
+    if release is not None and release not in {r["version"] for r in rows}:
+        return None
+    m = record["manifest"]
+    counts = {r["class_name"]: r["n"] for r in con.execute(
+        "SELECT class_name, COUNT(DISTINCT object_id) AS n FROM release_objects WHERE collection_key = ? "
+        "GROUP BY class_name ORDER BY class_name", (key,))}
+    return {
+        "id": key, "kind": "objects", "title": m["title"], "description": m.get("description"),
+        "owners": m.get("owners", []), "methods": m["methods"], "dapper_profile": m["dapper_profile"],
+        "release": None, "releases": [_state(r) for r in rows],
+        "object_kinds": m.get("object_kinds") or {},
+        "objects": {"total": sum(counts.values()), "classes": counts},
+        "queries": sorted(record["queries"]),
+        "vocabulary": sorted((record.get("mappings") or {})),
+        "dapper_document": None,
     }
 
 

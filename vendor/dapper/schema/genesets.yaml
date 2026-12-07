@@ -11,7 +11,7 @@ description: >-
   gene set, collection and library. `has_gmt_file` points a collection, a
   library, or a single exported set, at the GMT File that serializes it.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

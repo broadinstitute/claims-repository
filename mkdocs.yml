@@ -1,5 +1,5 @@
-site_name: Claims Repository
-site_description: Documentation for the Broad Institute Claims Repository API service
+site_name: OpenDORE
+site_description: Documentation for OpenDORE (Open Digital Object Registry & Exchange), the Broad Institute claims repository service
 repo_url: https://github.com/broadinstitute/claims-repository
 repo_name: broadinstitute/claims-repository
 edit_uri: ""
@@ -13,12 +13,15 @@ nav:
   - Introduction: introduction.md
   - Architecture: architecture.md
   - Inputs and outputs: inputs-and-outputs.md
+  - Prefixes and identifier links: prefixes.md
   - Collections: collections.md
   - Creating a collection: creating-a-collection.md
   - Publishing a PIGEAN run: publishing-a-pigean-run.md
   - CLI login: cli-login.md
+  - Organizations: organizations.md
   - Publishing to a deployed service: publishing-to-a-deployment.md
   - Depositing objects: depositing-objects.md
+  - Collection docs: collection-docs.md
   - Query performance: query-performance.md
   - Method modules: method-modules.md
   - Graph-query contract design: query-graph-design.md

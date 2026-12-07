@@ -10,7 +10,7 @@ description: >-
   depends on this module: class-level parity is recorded as `close_mappings`
   on the classes themselves, and DAPPER owns its own names and structure.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

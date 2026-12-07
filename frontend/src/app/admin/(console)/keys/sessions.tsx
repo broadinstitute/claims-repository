@@ -10,7 +10,7 @@ import { adminGet, adminPost, type CliSession, type CliSessionList } from "@/lib
 
 const SESSIONS = ["admin", "tokens"];
 
-/** CLI sessions: publisher tokens issued by approved `claims login` sign-ins, with Revoke. */
+/** CLI sessions: publisher tokens issued by approved `odore login` sign-ins, with Revoke. */
 export function CliSessions() {
   const client = useQueryClient();
   const query = useQuery({ queryKey: SESSIONS, queryFn: () => adminGet<CliSessionList>("tokens") });
@@ -43,13 +43,13 @@ export function CliSessions() {
   ], [confirmId, revoking, revoke]);
   const d = query.data;
   return <Panel title="CLI sessions"
-    description={d ? `Machines signed in with claims login (approved at /admin/device), newest first, as of ${clock(d.asOf)}. A session lasts 30 days; revoking ends it at once.` : undefined}
+    description={d ? `Machines signed in with odore login (approved at /device), newest first, as of ${clock(d.asOf)}. A session lasts 30 days; revoking ends it at once.` : undefined}
     action={<Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>Refresh</Button>}>
     {!d ? <div className="px-4"><QueryFeedback pending={query.isPending} error={query.error} onRetry={() => void query.refetch()} /></div> : <>
       {revoke.isError && <div className="border-b border-border/50 px-4 py-3"><Callout tone="bad" role="alert">The session could not be revoked. {revoke.error.message}</Callout></div>}
-      {revoke.isSuccess && <div className="border-b border-border/50 px-4 py-3"><Callout tone="good" role="status">Revoked <Mono>{revoke.variables?.tokenId}</Mono>. That machine must run claims login again.</Callout></div>}
+      {revoke.isSuccess && <div className="border-b border-border/50 px-4 py-3"><Callout tone="good" role="status">Revoked <Mono>{revoke.variables?.tokenId}</Mono>. That machine must run odore login again.</Callout></div>}
       <DataTable label="CLI sessions" data={d.tokens} columns={columns} getRowId={s => s.tokenId}
-        empty="No CLI sessions yet. Run claims login on a machine, then approve its code at /admin/device." />
+        empty="No CLI sessions yet. Run odore login on a machine, then approve its code at /device." />
     </>}
   </Panel>;
 }

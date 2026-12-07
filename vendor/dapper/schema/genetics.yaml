@@ -22,7 +22,7 @@ description: >-
   allelic-expression or editing experiments). Linkage disequilibrium means
   an associated variant may only tag the causal one.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string
@@ -180,32 +180,18 @@ classes:
     slot_usage:
       score_kind:
         equals_string: EFFECT_ESTIMATE
+        required: true
         description: Always EFFECT_ESTIMATE.
+      value:
+        required: true
+        description: The estimate; a genetic effect estimate always has one.
+      metric:
+        required: true
       effect_scale:
         required: true
     attributes:
-      standard_error:
-        is_a: literal
-        mixins: [hashable]
-        range: float
-        minimum_value: 0
-        slot_uri: dapper:standard_error
-        description: Standard error of the estimate, on the same scale.
-      p_value:
-        is_a: literal
-        mixins: [hashable]
-        range: float
-        minimum_value: 0
-        maximum_value: 1
-        slot_uri: dapper:p_value
-        description: The reported p-value.
-      sample_size:
-        is_a: literal
-        mixins: [hashable]
-        range: integer
-        minimum_value: 1
-        slot_uri: dapper:sample_size
-        description: Number of individuals (or samples) in the analysis.
+      # standard_error, p_value and sample_size are ClaimScore's (claims.yaml):
+      # any reported value can carry them, not only a genetic estimate.
       effect_allele_frequency:
         is_a: literal
         mixins: [hashable]

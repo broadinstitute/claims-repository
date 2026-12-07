@@ -1,7 +1,7 @@
 openapi: 3.1.1
 jsonSchemaDialect: https://spec.openapis.org/oas/3.1/dialect/base
 info:
-  title: Claims Repository API
+  title: OpenDORE (Open Digital Object Registry & Exchange) API
   version: 0.2.0
   summary: Deposit, retrieval, and constrained graph-pattern query of DAPPER claims.
   description: >-
@@ -21,9 +21,9 @@ info:
 servers:
   - url: http://127.0.0.1:8100
     description: Local development server.
-  - url: https://api-qa.hugeampkpnbi.org/api/claims
+  - url: https://api-qa.hugeampkpnbi.org/api/opendore
     description: QA deployment behind the dig-service-platform shared ALB (registered 2026-11-09, priority 60).
-  - url: https://api-prod.hugeampkpnbi.org/api/claims
+  - url: https://api-prod.hugeampkpnbi.org/api/opendore
     description: Production (reserved; not a two-week promise).
 tags:
   - name: Meta
@@ -48,9 +48,18 @@ tags:
       yet built.
   - name: Auth
     description: >-
-      Sign-in for the claims CLI by device code (RFC 8628; docs/cli-login.md). The CLI starts a sign-in, an admin
-      approves its user code in the admin console, and the CLI exchanges the device code, once, for a publisher token
-      (clp_ followed by 43 characters, 30 days) that it sends as a Bearer token. Only SHA-256 hashes are stored.
+      Sign-in for the odore CLI by device code (RFC 8628; docs/cli-login.md). The CLI starts a sign-in, the user
+      approves its user code for themselves on the site's /device page (any verified Google account), and the CLI
+      exchanges the device code, once, for a publisher token (clp_ followed by 43 characters, 30 days) that it sends
+      as a Bearer token. Only SHA-256 hashes are stored. What the token may publish is decided per collection by its
+      organization (docs/organizations.md).
+  - name: Account
+    description: >-
+      A signed-in user's account, organizations and collections, and approving their own CLI sign-in
+      (docs/organizations.md). Called only by the site's server, with its short-lived gateway assertion (HS256,
+      the admin console's secret, issuer and audience) for any verified Google account: purpose user_read for GET,
+      user_write for POST, device_approve for the device routes; sub is the user's email and email_verified must be
+      true. Every call makes the user's row and personal organization on first sight. Responses are no-store.
   - name: Publish
     description: >-
       Publishing a file-based collection's release into this service with a publisher token
@@ -58,6 +67,10 @@ tags:
       they hold, one dataset per request; the service computes every identifier, gene set, metric and mint context
       itself and stores them as scripts/publish_collection.py does. Bodies are JSON, gzip-encoded or not (at most
       16 MB as sent). Every request is idempotent; one that contradicts a recorded release is refused (409).
+      Who may (docs/organizations.md): a member of the collection's organization; for a new collection, a member of
+      the organization the body names (`organization`, default the user's personal one), which it is then created
+      in; for a legacy collection (no organization), one of the API's admins (CLAIMS_ADMIN_EMAILS). Otherwise 403,
+      naming the collection's organization.
 security: []
 paths:
   /v1/health:
@@ -94,7 +107,7 @@ paths:
             schema:
               type: object
               properties:
-                client: { type: string, maxLength: 64, description: 'The CLI and its version, e.g. claims-cli/0.1.' }
+                client: { type: string, maxLength: 64, description: 'The CLI and its version, e.g. odore-cli/0.1.' }
                 host: { type: string, maxLength: 255, description: 'The hostname the CLI runs on, shown to the approver.' }
       responses:
         '200':
@@ -162,16 +175,26 @@ paths:
       tags: [Auth]
       summary: Who a publisher token signs in as
       security: [{ PublisherToken: [] }]
+      description: >-
+        The token's email, the organizations it belongs to (its personal organization is made on first sight), and
+        the token's expiry. token_id and expires_at are also at the top level, for older clients.
       responses:
         '200':
-          description: The token's holder and expiry.
+          description: The token's holder, organizations and expiry.
           content:
             application/json:
               schema:
                 type: object
-                required: [email, token_id, expires_at]
+                required: [email, organizations, token]
                 properties:
                   email: { type: string }
+                  organizations: { type: array, items: { $ref: '#/components/schemas/Membership' } }
+                  token:
+                    type: object
+                    required: [expires_at]
+                    properties:
+                      token_id: { type: string }
+                      expires_at: { type: string, format: date-time }
                   token_id: { type: string }
                   expires_at: { type: string, format: date-time }
         '401': { description: 'No valid publisher token: missing, unknown, expired or revoked (one answer for all).' }
@@ -190,10 +213,12 @@ paths:
       tags: [Publish]
       summary: Start or resume a push with the collection's files
       description: >-
-        Body {files: {relative path: text}, prefix}: the manifest, templates, queries and vocabulary files, and the
-        collection directory's path in its git repository (it is part of the files' File records). Answers the
-        bundle digest the later requests name, the version's recorded release (if any) and the collection's current
-        release.
+        Body {files: {relative path: text}, prefix, index_location, organization}: the manifest, templates, queries
+        and vocabulary files, the collection directory's path in its git repository (it is part of the files' File
+        records), where the index goes, and (optional) the organization a new collection is created in (default the
+        user's personal one; for an existing collection it must be the collection's). A new collection is created in
+        its organization here. Answers the bundle digest the later requests name, the version's recorded release (if
+        any), the collection's current release and its organization.
       security: [{ PublisherToken: [] }]
       parameters:
         - { name: collection, in: path, required: true, schema: { type: string } }
@@ -202,6 +227,8 @@ paths:
         '200': { description: The bundle digest and the version's state. }
         '400': { description: The files are not a valid file-based collection named collection. }
         '401': { description: No valid publisher token. }
+        '403': { description: 'The token''s email may not publish to this collection (docs/organizations.md).' }
+        '409': { description: The organization named is not the collection's. }
   /v1/publish/{collection}/{version}:check:
     post:
       operationId: checkPublish
@@ -215,6 +242,7 @@ paths:
       responses:
         '200': { description: The ids that are stored or recorded. }
         '401': { description: No valid publisher token. }
+        '403': { description: The token's email may not publish to this collection. }
   /v1/publish/{collection}/{version}/datasets/{dataset_id}:
     put:
       operationId: putPublishDataset
@@ -235,6 +263,7 @@ paths:
         '200': { description: 'The dataset''s counts: rows, edges, contexts, objects, already_stored.' }
         '400': { description: The values do not make this dataset, or a row breaks the collection's rules. }
         '401': { description: No valid publisher token. }
+        '403': { description: The token's email may not publish to this collection. }
         '409': { description: A result file is already stored as another dataset with the same dimensions. }
         '413': { description: The body is too large. }
   /v1/publish/{collection}/{version}:finish:
@@ -254,6 +283,7 @@ paths:
         '200': { description: The release id, and already_recorded when this version was recorded before. }
         '400': { description: The release is not what this push makes. }
         '401': { description: No valid publisher token. }
+        '403': { description: The token's email may not publish to this collection. }
         '409': { description: The version is recorded with other content. }
   /v1/publish/objects/{collection}:register:
     post:
@@ -261,24 +291,319 @@ paths:
       tags: [Publish]
       summary: Register an object collection's definition
       description: >-
-        Body {files: {relative path: text}, prefix, git_commit, replace}: an object collection's (kind: objects)
+        Body {files: {relative path: text}, prefix, git_commit, replace, organization}: an object collection's (kind: objects)
         manifest, query templates and vocabulary files, exactly the files the manifest names; the collection
         directory's path in its git repository (each File record's location is prefix/relative path); its commit
         (null when not in git, with -dirty when uncommitted); and whether to replace a different registered
-        definition. The files are checked as `claims collection validate` checks them. Releases already opened keep
-        the definition they were opened with. `claims objects register` sends this. Audited.
+        definition. The files are checked as `odore collection validate` checks them. Releases already opened keep
+        the definition they were opened with. A new collection is created in the organization the body names
+        (default the user's personal one). `odore objects register` sends this. Audited.
       security: [{ PublisherToken: [] }]
       parameters:
         - $ref: '#/components/parameters/Collection'
       responses:
-        '201': { description: 'Registered: {collection, status: registered, queries, files, git_commit}.' }
+        '201': { description: 'Registered: {collection, status: registered, queries, files, git_commit, organization}.' }
         '200': { description: 'status unchanged (this definition was registered; nothing written) or replaced.' }
         '400': { description: The files are not a valid object collection named collection. }
         '401': { description: No valid publisher token. }
+        '403': { description: The token's email may not publish to this collection (docs/organizations.md). }
         '409':
           description: >-
             Another definition is registered and replace is not set; or the files are a file collection's, or the
-            key is a file collection's (publish those with `claims release publish --api`).
+            key is a file collection's (publish those with `odore release publish --api`); or the organization
+            named is not the collection's.
+  /v1/publish/{collection}/docs:
+    put:
+      operationId: putCollectionDocs
+      tags: [Publish]
+      summary: Replace a collection's docs pages
+      description: >-
+        Body {pages: [{page, title, markdown}], organization}: the collection's markdown pages, in order
+        (docs/collection-docs.md). The set is replaced: a page left out is removed. At most 50 pages; a page name
+        matches [a-z0-9][a-z0-9-]{0,63}, a title is at most 200 characters, markdown at most 200 KB of UTF-8. Each
+        page is stored as text and as a content-addressed DAPPER File (file_id); every change is kept. The
+        collection must exist (published or registered). `odore collection docs` sends this, and so do `odore
+        objects register` and `odore release publish --api` when collection.yaml lists docs.
+      security: [{ PublisherToken: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Collection'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pages]
+              additionalProperties: false
+              properties:
+                pages:
+                  type: array
+                  maxItems: 50
+                  items:
+                    type: object
+                    required: [page, title, markdown]
+                    additionalProperties: false
+                    properties:
+                      page: { type: string, pattern: '^[a-z0-9][a-z0-9-]{0,63}$' }
+                      title: { type: string, minLength: 1, maxLength: 200 }
+                      markdown: { type: string }
+                organization: { type: string, description: 'Checked: the collection''s organization.' }
+      responses:
+        '200':
+          description: The pages now held, and which this request changed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collection, pages]
+                properties:
+                  collection: { type: string }
+                  pages:
+                    type: array
+                    items:
+                      type: object
+                      required: [page, title, file_id, changed]
+                      properties:
+                        page: { type: string }
+                        title: { type: string }
+                        file_id: { type: string, description: The page's DAPPER File id. }
+                        changed: { type: boolean }
+        '400': { description: 'Too many pages, a page too large, a bad page name or title, or a page sent twice.' }
+        '401': { description: No valid publisher token. }
+        '403': { description: The token's email may not publish to this collection. }
+        '404': { description: No such collection (publish or register it first). }
+        '409': { description: The organization named is not the collection's. }
+  /v1/account/me:
+    get:
+      operationId: accountMe
+      tags: [Account]
+      summary: The signed-in user and their organizations
+      description: The assertion may carry the user's name (claim `name`), which is recorded.
+      security: [{ AccountAssertion: [] }]
+      responses:
+        '200':
+          description: The user.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, name, personal_org, is_admin, organizations]
+                properties:
+                  email: { type: string }
+                  name: { type: [string, 'null'] }
+                  personal_org: { type: string }
+                  is_admin: { type: boolean, description: 'Whether the email is on the API''s CLAIMS_ADMIN_EMAILS.' }
+                  organizations: { type: array, items: { $ref: '#/components/schemas/Membership' } }
+        '401': { description: No assertion, or an invalid or expired one. }
+        '403': { description: 'Wrong purpose, or no verified email.' }
+  /v1/account/collections:
+    get:
+      operationId: accountCollections
+      tags: [Account]
+      summary: The collections a user publishes to
+      description: >-
+        Every collection in the user's organizations, plus each legacy collection (no organization) the user
+        published or opened or closed a release of. Includes collections whose only releases are open, and ones
+        created by a push that has not finished (state empty).
+      security: [{ AccountAssertion: [] }]
+      responses:
+        '200':
+          description: The collections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collections]
+                properties:
+                  collections:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, title, kind, organization, current_release, state, last_activity_at]
+                      properties:
+                        key: { type: string }
+                        title: { type: string }
+                        kind: { type: string, enum: [files, objects] }
+                        organization: { $ref: '#/components/schemas/OrganizationRef' }
+                        current_release: { type: [string, 'null'], description: The current release's ResultCollection id. }
+                        state: { type: string, enum: [published, open, empty] }
+                        last_activity_at: { type: [string, 'null'], format: date-time }
+  /v1/account/organizations:
+    post:
+      operationId: createOrganization
+      tags: [Account]
+      summary: Create a team organization; the caller becomes its owner
+      security: [{ AccountAssertion: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, name]
+              properties:
+                key: { type: string, pattern: '^[a-z0-9][a-z0-9._-]{0,63}$' }
+                name: { type: string, minLength: 1, maxLength: 120 }
+      responses:
+        '201':
+          description: Created.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Membership' }
+        '400': { description: A bad key or name. }
+        '409': { description: The key is taken. }
+  /v1/account/organizations/{org}:
+    get:
+      operationId: getOrganization
+      tags: [Account]
+      summary: An organization's members and collections (members only)
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: org, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The organization.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key, name, kind, role, members, collections]
+                properties:
+                  key: { type: string }
+                  name: { type: string }
+                  kind: { type: string, enum: [personal, team] }
+                  role: { type: string, enum: [owner, member], description: The caller's role. }
+                  members:
+                    type: array
+                    items:
+                      type: object
+                      required: [email, name, role, added_at, signed_in]
+                      properties:
+                        email: { type: string }
+                        name: { type: [string, 'null'] }
+                        role: { type: string, enum: [owner, member] }
+                        added_at: { type: string, format: date-time }
+                        signed_in: { type: boolean, description: Whether the member has ever signed in. }
+                  collections:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, title, kind]
+                      properties:
+                        key: { type: string }
+                        title: { type: string }
+                        kind: { type: string, enum: [files, objects] }
+        '403': { description: The caller is not a member. }
+        '404': { description: No such organization. }
+  /v1/account/organizations/{org}/members:
+    post:
+      operationId: addOrganizationMember
+      tags: [Account]
+      summary: Add a member by email (owners)
+      description: A member may be added before they have ever signed in. No one can be added to a personal organization (409).
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: org, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string }
+                role: { type: string, enum: [owner, member], default: member }
+      responses:
+        '200':
+          description: 'The member; added is false when they already were one (their role unchanged).'
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email, role, added]
+                properties:
+                  email: { type: string }
+                  role: { type: string, enum: [owner, member] }
+                  added: { type: boolean }
+        '400': { description: Not an email, or not a role. }
+        '403': { description: The caller is not an owner. }
+        '404': { description: No such organization. }
+        '409': { description: A personal organization. }
+  /v1/account/organizations/{org}/members/{email}/role:
+    post:
+      operationId: setOrganizationRole
+      tags: [Account]
+      summary: Change a member's role (owners)
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: org, in: path, required: true, schema: { type: string } }
+        - { name: email, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: string, enum: [owner, member] }
+      responses:
+        '200': { description: '{email, role}.' }
+        '403': { description: The caller is not an owner. }
+        '404': { description: Not a member. }
+        '409': { description: The last owner cannot be made a member. }
+  /v1/account/organizations/{org}/members/{email}/remove:
+    post:
+      operationId: removeOrganizationMember
+      tags: [Account]
+      summary: Remove a member (owners, or a member leaving)
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: org, in: path, required: true, schema: { type: string } }
+        - { name: email, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: '{email, removed: true}.' }
+        '403': { description: The caller is neither an owner nor the member. }
+        '404': { description: Not a member. }
+        '409': { description: The last owner, or a personal organization's owner. }
+  /v1/account/device/{user_code}:
+    get:
+      operationId: accountDeviceRequest
+      tags: [Account]
+      summary: A pending CLI sign-in, for the user to approve for themselves
+      description: >-
+        Purpose device_approve; the approver is the assertion's sub. The same answers as the admin console's
+        /v1/admin/api/device routes: {userCode, client, host, ip, requestedAt, expiresAt}.
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: user_code, in: path, required: true, schema: { type: string, examples: [BCDF-GHJK] } }
+      responses:
+        '200': { description: The pending sign-in. }
+        '404': { description: 'No pending sign-in with this code: unknown, expired or decided.' }
+  /v1/account/device/{user_code}/approve:
+    post:
+      operationId: accountDeviceApprove
+      tags: [Account]
+      summary: Approve a CLI sign-in as the signed-in user
+      description: The CLI's next poll receives a publisher token for the assertion's email.
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: user_code, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 'The sign-in, with status approved.' }
+        '404': { description: No pending sign-in with this code. }
+  /v1/account/device/{user_code}/deny:
+    post:
+      operationId: accountDeviceDeny
+      tags: [Account]
+      summary: Deny a CLI sign-in
+      security: [{ AccountAssertion: [] }]
+      parameters:
+        - { name: user_code, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: 'The sign-in, with status denied.' }
+        '404': { description: No pending sign-in with this code. }
   /v1/vocabulary:
     get:
       operationId: getVocabulary
@@ -493,20 +818,26 @@ paths:
         reported in `unresolved_references`, not refused. Addresses the loaded
         data implies are RESERVED: a Claim deposited at one must equal the
         claim its data implies, else 400. Requires a deposit key (X-API-Key)
-        or a `claims login` token (Authorization: Bearer clp_...), checked
+        or an `odore login` token (Authorization: Bearer clp_...), checked
         before the body is read; not both (400). A login token that is
         unknown, revoked or expired is 401. The accepted bundle is recorded as
         one deposit by that key or login.
 
-        A deposit may name an object collection (`collection`) and one of its
-        open releases (`release`; it may be left out while exactly one is
-        open). Its objects are then stored exactly as without a collection,
-        and also become members of that release, which the collection's named
-        queries read once the release is closed. A key must have been
-        granted the collection in the admin console (403 otherwise; a key
-        without the grant can still deposit with no collection); a login may
-        deposit into any object collection. A closed or
-        unopened release answers 409. A catalog larger than one deposit goes
+        Every deposit names an object collection (`collection`; 400 without
+        one) and one of its open releases (`release`; it may be left out while
+        exactly one is open). Its objects become members of that release,
+        which the collection's named queries read once the release is closed.
+        A key must have been granted the collection in the admin console (403
+        otherwise); a login may deposit into any object collection. A closed
+        or unopened release answers 409. A document's top-level `prefixes`
+        map (`prefixes` beside `objects` for the flat form) declares prefixes
+        on the collection and is never stored with the objects. Within a
+        collection a prefix keeps its first expansion, one expansion has one
+        spelling, and DAPPER's own prefixes (dapper, dapper_class,
+        dapper_slot, dapper_enum, dapper_type) keep DAPPER's expansions; each
+        CURIE in an object's identifier slots must use a declared or reserved
+        prefix. Any of these failing is 400, naming the prefix or the object,
+        slot and value (docs/prefixes.md). A catalog larger than one deposit goes
         in several: open the release, send the parts, close it; resending a
         part changes nothing. The receipt names the collection and release.
       security:
@@ -536,13 +867,21 @@ paths:
             schema:
               type: object
               description: Exactly one of `document` and `objects`.
+              required: [collection, dapper_version]
               properties:
                 document:
                   type: object
-                  description: A DAPPER document. Keys are dapper's node and edge group names; an unknown key is refused.
+                  description: >-
+                    A DAPPER document. Keys are dapper's node and edge group names, and
+                    optionally `prefixes` ({PREFIX: expansion}); an unknown key is refused.
+                  properties:
+                    prefixes:
+                      $ref: '#/components/schemas/PrefixMap'
                   additionalProperties:
                     type: array
                     items: { type: object }
+                prefixes:
+                  $ref: '#/components/schemas/PrefixMap'
                 objects:
                   type: array
                   minItems: 1
@@ -553,7 +892,7 @@ paths:
                   $ref: '#/components/schemas/IndexHints'
                 collection:
                   type: string
-                  description: An object collection whose open release these objects also join. A key needs a grant.
+                  description: The object collection whose open release these objects join (required). A key needs a grant.
                   example: dismech
                 release:
                   type: string
@@ -563,7 +902,7 @@ paths:
                   description: >-
                     Required. The DAPPER version the document was written for; only the vendored version is
                     accepted (400 otherwise, naming it). Convert older documents with DAPPER's converter/migrate.py.
-                  example: 0.3.0-a1
+                  example: 0.3.1
                   example: "2026.11.0"
       responses:
         '200':
@@ -600,7 +939,7 @@ paths:
                     type: object
                     properties:
                       identity_profile: { type: string, examples: ['DAPPER-ID-1'] }
-                      dapper_version: { type: string, examples: ['0.3.0-a1'] }
+                      dapper_version: { type: string, examples: ['0.3.1'] }
         '400':
           $ref: '#/components/responses/ValidationProblem'
         '401':
@@ -614,7 +953,7 @@ paths:
         one object (`object=<dapper id>`), or the deposits one depositor sent
         (`deposited_by=<key id or login token id>`). Open like every read. A
         depositor is a key id and the name the key was issued under, or, for a
-        `claims login`, {kind: login, name: claims login}: no key, token or
+        `odore login`, {kind: login, name: odore login}: no key, token or
         email is served.
         Objects the service minted when serving a query, or a loader wrote,
         belong to no deposit.
@@ -767,7 +1106,15 @@ paths:
         presentation of it (see /v1/vocabulary identifier_resolution). A claim
         the data implies but nothing has served or deposited yet returns 404
         "not yet asserted"; the dereferenced claim envelope (scores, evidence,
-        provenance) is GraphQL's claim(id).
+        provenance) is GraphQL's claim(id). The JSON carries presentation-only
+        members after the stored slots, computed per request and never stored
+        or hashed: `collections` (the collection releases holding the object),
+        `links` ({CURIE: URL} for its identifiers, expanded with those
+        collections' prefixes; dapper ids link to this resolver) and, only
+        when the holding collections declare a prefix differently,
+        `links_by_collection`. For CausalGraph, MechanisticModel and
+        StructuralCausalModel, whose stored documents have a `links` slot, the
+        map is `identifier_links` (docs/prefixes.md).
       parameters:
         - name: object_id
           in: path
@@ -779,7 +1126,27 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DapperObject'
+                allOf:
+                  - $ref: '#/components/schemas/DapperObject'
+                  - type: object
+                    properties:
+                      collections:
+                        type: array
+                        items:
+                          type: object
+                          required: [key, version]
+                          properties:
+                            key: { type: string }
+                            title: { type: string }
+                            version: { type: string }
+                      links:
+                        type: object
+                        additionalProperties: { type: string, format: uri }
+                      links_by_collection:
+                        type: object
+                        additionalProperties:
+                          type: object
+                          additionalProperties: { type: string, format: uri }
             text/html:
               schema: { type: string, description: 'Human landing page; referenced dapper IDs are resolver links.' }
         '404':
@@ -789,6 +1156,21 @@ paths:
       operationId: listCollections
       tags: [Collections]
       summary: Every registered collection with its current release
+      description: >-
+        Every collection with a current release (state published), and every object collection whose only releases
+        are open (state open; current_release and version null). Each names its organization ({key, name}, or null
+        for a legacy collection), and carries `stars` (how many signed-in users starred it; never who) and
+        `query_runs_7d` (successful runQuery calls over the last 7 UTC days, today included).
+      parameters:
+        - name: sort
+          in: query
+          required: false
+          description: >-
+            The order. trending: score over the last 7 days (query runs + 5 x new stars), then stars, then key;
+            collections with no activity come last. stars: most stars first, then key. recent: the latest release
+            published (or object release opened or closed) first, then key. name: title, case ignored, then key.
+            Default: by key. Any other value is a 400.
+          schema: { type: string, enum: [trending, stars, recent, name] }
       responses:
         '200':
           description: The collections.
@@ -806,9 +1188,56 @@ paths:
                         title: { type: string }
                         description: { type: [string, 'null'] }
                         methods: { type: array, items: { type: string } }
-                        current_release: { type: string, description: 'The DAPPER ResultCollection id.' }
-                        version: { type: string }
+                        kind: { type: string, enum: [files, objects] }
+                        current_release: { type: [string, 'null'], description: 'The DAPPER ResultCollection id.' }
+                        version: { type: [string, 'null'] }
                         datasets: { type: integer }
+                        objects: { type: integer }
+                        state: { type: string, enum: [published, open] }
+                        organization: { $ref: '#/components/schemas/OrganizationRef' }
+                        stars: { type: integer, description: 'How many users starred the collection.' }
+                        query_runs_7d: { type: integer, description: 'Successful query runs over the last 7 UTC days.' }
+        '400':
+          $ref: '#/components/responses/ValidationProblem'
+  /v1/collections/trending:
+    get:
+      operationId: trendingCollections
+      tags: [Collections]
+      summary: The collections most used lately
+      description: >-
+        Over the last `days` UTC days (today included), each listed collection's successful query runs (GraphQL
+        runQuery and POST /v1/collections/{c}/queries/{name}:run) and the stars it was given (an unstar takes
+        nothing back), scored query_runs + 5 x new_stars. Highest score first, then most stars, then key;
+        collections scoring 0 are left out. Counts only: never who starred or queried.
+      parameters:
+        - { name: days, in: query, required: false, description: 'The window, in days.', schema: { type: integer, minimum: 1, maximum: 90, default: 7 } }
+        - { name: limit, in: query, required: false, description: 'At most this many collections.', schema: { type: integer, minimum: 1, maximum: 50, default: 6 } }
+      responses:
+        '200':
+          description: The trending collections.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [window_days, collections]
+                properties:
+                  window_days: { type: integer, examples: [7] }
+                  collections:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, title, kind, organization, stars, query_runs, new_stars, score]
+                      properties:
+                        key: { type: string, examples: [pigean] }
+                        title: { type: string }
+                        kind: { type: string, enum: [files, objects] }
+                        organization: { $ref: '#/components/schemas/OrganizationRef' }
+                        stars: { type: integer, description: 'All stars, not only the window''s.' }
+                        query_runs: { type: integer }
+                        new_stars: { type: integer }
+                        score: { type: integer, description: 'query_runs + 5 x new_stars.' }
+        '422':
+          $ref: '#/components/responses/ParameterProblem'
   /v1/collections/{collection}:
     get:
       operationId: describeCollection
@@ -818,7 +1247,12 @@ paths:
         From the release manifest: releases, datasets with their dimension
         values and row counts, row and edge kinds, metrics with their meaning
         and scale, tier rules, claim templates, query names, and how many of
-        the collection's claims have been minted.
+        the collection's claims have been minted; `prefixes`, the prefixes
+        the collection declares ({PREFIX: expansion}); and `organization`,
+        {key, name} of the organization it belongs to, or null; `stars` and
+        `query_runs_7d`, as GET /v1/collections gives them. An object collection
+        with no closed release yet is described from its registered definition
+        (`release` null).
       parameters:
         - $ref: '#/components/parameters/Collection'
         - { name: first, in: query, required: false, description: 'Datasets per page (0 to 500).', schema: { type: integer, minimum: 0, maximum: 500, default: 50 } }
@@ -834,6 +1268,65 @@ paths:
           content:
             application/json:
               schema: { type: object }
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+  /v1/collections/{collection}/docs:
+    get:
+      operationId: listCollectionDocs
+      tags: [Collections]
+      summary: A collection's docs pages
+      description: >-
+        The collection's markdown pages, in order (docs/collection-docs.md); an empty list when it has none. Works
+        for a collection with no closed release.
+      parameters:
+        - $ref: '#/components/parameters/Collection'
+      responses:
+        '200':
+          description: The pages.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collection, pages]
+                properties:
+                  collection: { type: string }
+                  pages:
+                    type: array
+                    items:
+                      type: object
+                      required: [page, title, updated_at]
+                      properties:
+                        page: { type: string }
+                        title: { type: string }
+                        updated_at: { type: string, format: date-time }
+        '404':
+          $ref: '#/components/responses/NotFoundProblem'
+  /v1/collections/{collection}/docs/{page}:
+    get:
+      operationId: getCollectionDoc
+      tags: [Collections]
+      summary: One docs page's markdown
+      description: >-
+        The page's title and markdown, and its DAPPER File id (the File's sha256 is the markdown's). The site replaces
+        {{api}}, {{collection}} and {{site}} when it renders the page, and renders no raw HTML.
+      parameters:
+        - $ref: '#/components/parameters/Collection'
+        - { name: page, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: The page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [collection, page, title, markdown, file_id, updated_at]
+                properties:
+                  collection: { type: string }
+                  page: { type: string }
+                  title: { type: string }
+                  markdown: { type: string }
+                  file_id: { type: string }
+                  updated_at: { type: string, format: date-time }
         '404':
           $ref: '#/components/responses/NotFoundProblem'
   /v1/queries:
@@ -912,11 +1405,11 @@ paths:
       tags: [Collections]
       summary: Open a release of an object collection
       description: >-
-        An object collection (kind: objects) is registered from its directory (`claims objects register`,
+        An object collection (kind: objects) is registered from its directory (`odore objects register`,
         POST /v1/publish/objects/{collection}:register, or scripts/publish_collection.py). A key granted
-        the collection, or a `claims login` (any collection), opens a release here, deposits into it
+        the collection, or an `odore login` (any collection), opens a release here, deposits into it
         (POST /v1/deposits with `collection` and `release`, in as many parts as needed), then closes it.
-        `claims objects deposit` does all three. 201 when opened; 200 when it was already open. 409 if the
+        `odore objects deposit` does all three. 201 when opened; 200 when it was already open. 409 if the
         version is closed. Send a key or a login token, not both (400).
       security:
         - ApiKeyHeader: []
@@ -1263,19 +1756,28 @@ components:
       required: true
       schema: { type: string, examples: [pigean] }
   securitySchemes:
+    AccountAssertion:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        The site's server's short-lived HS256 assertion (at most 10 minutes; CLAIMS_ADMIN_GATEWAY_SECRET, issuer and
+        audience as the admin console's), with purpose user_read, user_write or device_approve, sub the user's
+        verified Google email and email_verified true. Never held by a browser.
     PublisherToken:
       type: http
       scheme: bearer
       description: >-
-        A publisher token from `claims login` (POST /v1/auth/device, then /v1/auth/device/token): clp_ followed by 43
-        characters, valid 30 days, revocable in the admin console or with POST /v1/auth/logout.
+        A publisher token from `odore login` (POST /v1/auth/device, then /v1/auth/device/token): clp_ followed by 43
+        characters, valid 30 days, revocable in the admin console or with POST /v1/auth/logout. It belongs to the
+        email that approved the sign-in; that email's organizations decide what it may publish.
     ApiKeyHeader:
       type: apiKey
       in: header
       name: X-API-Key
       description: >-
         A depositor's key (clm_ followed by 43 characters), for POST /v1/deposits and an object collection's open
-        and close (a `claims login` token may be sent instead). Keys are issued and revoked by an operator, in the
+        and close (an `odore login` token may be sent instead). Keys are issued and revoked by an operator, in the
         admin console or with scripts/api_key.py; the service stores only a key's SHA-256. Read endpoints are open.
   responses:
     JobSubmitted:
@@ -1308,7 +1810,7 @@ components:
               detail: { type: array, items: { type: object } }
     AuthProblem:
       description: >-
-        The X-API-Key header is missing, is not a key, or names an unknown or revoked key; or a `claims login`
+        The X-API-Key header is missing, is not a key, or names an unknown or revoked key; or an `odore login`
         token (Authorization: Bearer clp_...) is unknown, revoked or expired. The answer is the same in every case
         for that credential, and nothing was stored.
       content:
@@ -1325,6 +1827,22 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
+    OrganizationRef:
+      description: The organization a collection belongs to (docs/organizations.md); null for a legacy collection.
+      type: [object, 'null']
+      required: [key, name]
+      properties:
+        key: { type: string }
+        name: { type: string }
+    Membership:
+      description: An organization a user belongs to, and their role in it.
+      type: object
+      required: [key, name, kind, role]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        kind: { type: string, enum: [personal, team] }
+        role: { type: string, enum: [owner, member] }
     QueryJob:
       type: object
       properties:
@@ -1345,6 +1863,14 @@ components:
       required: [detail]
       properties:
         detail: { type: string, description: Human-readable reason. }
+    PrefixMap:
+      type: object
+      description: >-
+        Prefixes declared on the deposit's collection, PREFIX -> expansion (an
+        absolute IRI). Never stored with the objects (docs/prefixes.md).
+      propertyNames: { pattern: '^[A-Za-z_][A-Za-z0-9_.-]{0,63}$' }
+      additionalProperties: { type: string, format: uri, maxLength: 512 }
+      example: { MGI: 'http://www.informatics.jax.org/accession/MGI:' }
     DapperObject:
       type: object
       description: >-
@@ -1400,14 +1926,14 @@ components:
     Depositor:
       type: object
       description: >-
-        Who sent a deposit. Public: a key's id and the name it was issued under, or, for a `claims login`, only
-        {kind: login, name: claims login}; no key, token or email is served. (The receipt of a login's own deposit
+        Who sent a deposit. Public: a key's id and the name it was issued under, or, for an `odore login`, only
+        {kind: login, name: odore login}; no key, token or email is served. (The receipt of a login's own deposit
         adds its email and token_id; the admin console shows them.)
       required: [name]
       properties:
         key_id: { type: string, examples: ['key_0123456789abcdef'] }
         kind: { type: string, enum: [login], description: Present for a login's deposit. }
-        name: { type: string, description: 'The name the key was issued under, or "claims login".', examples: ['REVEAL agent service (QA)'] }
+        name: { type: string, description: 'The name the key was issued under, or "odore login".', examples: ['REVEAL agent service (QA)'] }
         email: { type: string, description: Only in the receipt of a login's own deposit. }
         token_id: { type: string, description: Only in the receipt of a login's own deposit. }
     Deposit:

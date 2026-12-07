@@ -1,7 +1,7 @@
 # Publishing to a deployed service
 
-> **Status (2026-11-24): built, not yet on QA.** `claims release publish ... --api qa --index-to
-> s3://bucket/prefix` publishes a release into the deployed service with the token `claims login` saved
+> **Status (2026-11-24): built, not yet on QA.** `odore release publish ... --api qa --index-to
+> s3://bucket/prefix` publishes a release into the deployed service with the token `odore login` saved
 > ([CLI login](cli-login.md)). The release's data stays in buckets: the result files where they are, and
 > the release's query index next to them. The service database keeps only bookkeeping. It works on QA
 > once migration 011 is applied and this build is deployed there.
@@ -29,7 +29,7 @@ metrics or edges.
 
 ```mermaid
 flowchart LR
-  S3data[(owner's bucket:<br/>result files)] -->|read, sha256 checked| CLI[claims CLI<br/>publishing machine]
+  S3data[(owner's bucket:<br/>result files)] -->|read, sha256 checked| CLI[odore CLI<br/>publishing machine]
   CLI -->|Parquet index| S3index[(owner's bucket:<br/>index)]
   CLI -->|bookkeeping and sha256s| API[claims API on QA]
   API --> DB[(Aurora:<br/>bookkeeping only)]
@@ -45,24 +45,28 @@ flowchart LR
 | How the service reads the index | Into a local cache on first use, checked against the sha256 recorded at publish, then DuckDB over the cache. Reading straight from S3 per query was measured and is too slow (below). |
 | Which buckets the service reads | Those in `CLAIMS_INDEX_BUCKETS`, each also granted in the task's IAM policy. QA's test bucket is `cyaka-claims-index-test` (private, versioned; same account). An owner's bucket elsewhere needs a grant (or to be public). |
 | Where the files are read | On the publishing machine, which has the S3 access and the disk. |
-| Who may publish | Anyone with a valid `claims login` token, so the console's admins; any collection, for now. |
+| Who may publish | An `odore login` whose email is a member of the collection's organization. A new collection is created, at `:begin`, in the organization `--org` names (default: your personal one), and you must be a member of it. A legacy collection (published before organizations, no organization) only by the API's admins (`CLAIMS_ADMIN_EMAILS`) until an operator assigns it. See [Organizations](organizations.md) (2026-12-06). |
 | What is recorded | `published_by` and `publisher_token_id` on the release; per dataset, who registered it for which collection and where its index is (`dataset_indexes`); `release_publish_started` / `release_published` audit events. |
 | What the API trusts | Only the values read from the files (row values and their byte spans, edge ends) and each result file's name, sha256, size and location. Before recording a dataset it reads the index back and computes every identifier, gene set, metric and edge again from those values; any difference is refused. It also computes the Dataset, File, mint-context and release records itself. |
 | A recorded version | Immutable: pushing different content under a recorded version is refused. |
 | QA and prod | Share the database. A release pushed to QA is listed by prod too; prod serves it only once it runs this build and can read the bucket. Test with a test collection handle. |
-| Object collections | Not pushed: an object collection (`kind: objects`) is registered and filled through deposits with the same login, `claims objects register` and `claims objects deposit` ([Depositing objects](depositing-objects.md)). |
+| Object collections | Not pushed: an object collection (`kind: objects`) is registered and filled through deposits with the same login, `odore objects register` and `odore objects deposit` ([Depositing objects](depositing-objects.md)). |
 | Out of scope | Releases already in MySQL (the current `pigean`) keep being served from MySQL. |
 
 ## The flow
 
 ```text
-server$ claims login                                                  # once per 30 days
-server$ claims release plan    $C 2026.12.0                           # as for a local deployment
-server$ claims release publish $C 2026.12.0 --api qa \
+server$ odore login                                                  # once per 30 days
+server$ odore release plan    $C 2026.12.0                           # as for a local deployment
+server$ odore release publish $C 2026.12.0 --api qa \
           --index-to s3://<owner bucket>/<prefix> --first 1           # one dataset; not served yet
-server$ claims release publish $C 2026.12.0 --api qa \
+server$ odore release publish $C 2026.12.0 --api qa \
           --index-to s3://<owner bucket>/<prefix> --workers 4         # the rest; then the release is recorded
 ```
+
+Add `--org <key>` to the first publish of a new collection to create it in a team organization rather than
+your personal one ([Organizations](organizations.md)); later publishes need no `--org`. When the release is
+recorded and collection.yaml lists `docs:` pages, the CLI sends them too ([Collection docs](collection-docs.md)).
 
 `--api` takes `qa` or a service's base URL, and `--index-to` is required with it; neither is ever a
 default. `--first`, `--workers` and resuming work as they do locally. The local deployment (`--db`,
@@ -75,20 +79,24 @@ Every route needs `Authorization: Bearer clp_...` (`require_publisher`).
 
 | Route | Body | Answer |
 | --- | --- | --- |
-| `POST /v1/publish/{collection}/{version}:begin` | `files`: the collection's files (manifest, templates, queries, vocabulary files) by relative path; `prefix`: the collection directory's path in its git repository; `index_location`: `s3://bucket/prefix` | `bundle` (the files' digest), `existing_release_id`, `existing_was_revision_of`, `current_release_id` |
+| `POST /v1/publish/{collection}/{version}:begin` | `files`: the collection's files (manifest, templates, queries, vocabulary files) by relative path; `prefix`: the collection directory's path in its git repository; `index_location`: `s3://bucket/prefix`; `organization` (optional): where a new collection is created | `bundle` (the files' digest), `existing_release_id`, `existing_was_revision_of`, `current_release_id`, `organization` |
 | `POST /v1/publish/{collection}/{version}:check` | `datasets`, `contexts`: ids | which datasets are stored and which mint contexts recorded |
 | `PUT /v1/publish/{collection}/{version}/datasets/{dataset_id}` | `bundle`; `dataset`: raw dimension values, File records by role, bounds, the run's id; `index`: `{location, files: {name: {sha256, size, version_id}}}` (none when the dataset is already stored) | the dataset's counts |
 | `POST /v1/publish/{collection}/{version}:finish` | `bundle`; the release, its DAPPER document, provenance nodes it names, the provenance record, the code version | `release_id` |
+| `PUT /v1/publish/{collection}/docs` | `pages`: `[{page, title, markdown}]` ([Collection docs](collection-docs.md)) | each page's `file_id` and whether it `changed` |
 
 A dataset's index is at `<index_location>/datasets/<dataset id>/` (the service derives the path).
-Errors are 400 (the push is wrong: the message says what), 401 (no valid token), 409 (the version is
+Errors are 400 (the push is wrong: the message says what), 401 (no valid token), 403 (the token's email may
+not publish to this collection: the message names its organization and how to be added), 409 (the version is
 recorded with other content, a file is already another dataset's, the key is an object collection's,
-or a record would differ from the one stored), 413 (too large), 503 (another request is storing the
+a record would differ from the one stored, or `organization` is not the collection's), 413 (too large), 503 (another request is storing the
 same dataset or recording a release of the same collection). The CLI tries a 5xx or a dropped
 connection again, and before each retry of a dataset asks `:check` whether it got stored.
 
 ## Checks the API makes
 
+- **Who.** Every route checks the token's email against the collection's organization before anything else
+  ([Organizations](organizations.md)).
 - **Collection.** The files load and validate as a file-based collection whose key is `{collection}` and
   is not an object collection's. Every file the manifest names must be one of the files sent: nothing
   outside them is read. They are stored once by digest (`publish_bundles`).

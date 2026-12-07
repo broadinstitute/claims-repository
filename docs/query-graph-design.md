@@ -168,8 +168,8 @@ content negotiation (browsers get a landing page whose dapper references are the
 resolver links). Entries in `/v1/objects` and `/v1/objects/search` carry `resolver_url`, and
 GraphQL claim envelopes carry `resolverUrl` (deposit responses, the resolver's own JSON, and other
 GraphQL ID fields do not);
-`/v1/vocabulary.identifier_resolution` (and `Query.identifierResolution`) publish the prefix
-expansions and the resolver URL template. `scripts/audit_objects.py` sweeps the whole store:
+`/v1/vocabulary.identifier_resolution` (and `Query.identifierResolution`) publish DAPPER's reserved
+prefixes and the resolver URL template; every other prefix belongs to a collection (prefixes.md). `scripts/audit_objects.py` sweeps the whole store:
 document structure + referential integrity, the reference index against recomputed
 references, and every claim the data implies synthesized and digest-verified (IBD: 172,700
 objects, 27,172 claims verified, clean). A permanent-IRI layer (w3id.org/dapper) is drafted for

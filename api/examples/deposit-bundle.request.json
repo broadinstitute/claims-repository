@@ -1,5 +1,6 @@
 {
-  "dapper_version": "0.3.0-a1",
+  "dapper_version": "0.3.1",
+  "collection": "examples",
   "fixture_notice": "SYNTHETIC FIXTURE for the deposit contract (POST /v1/deposits). The objects are valid DAPPER at their real DAPPER-ID-1 addresses; the values, and the File, Activity and Agent they reference, are made up.",
   "objects": [
     {
@@ -42,7 +43,7 @@
       "media_type": "application/x-ndjson"
     },
     {
-      "id": "dapper:EvidenceItem.uL48DYumcTnQzhekCcK60EC2SOaYNsG_",
+      "id": "dapper:EvidenceItem.wp2O2rq8qA5PM3uY575uq6tQEnymcOle",
       "name": "PIGEAN combined evidence: NOD2 - IBD",
       "value_locators": [
         "dapper:ValueLocator.-ug60BKyDnjeJOH6o2dCCvo5gDtuQNlM"
@@ -52,7 +53,7 @@
       "evidence_source": "PIGEAN result file combined_gene_stats.json"
     },
     {
-      "id": "dapper:Claim.KsRXjmGYdgBXWvOAseP544errAn_vaKR",
+      "id": "dapper:Claim.y__8OsI-X3DXnGp6HrUOowzuw2caRTMk",
       "proposition": "dapper:Proposition.gYUctH0Hiw5VDT388huyV4nCYfFkBOEC",
       "statement": "PIGEAN assessed the association of NOD2 with IBD (combined log posterior odds 9.80; log BF 7.10; prior 0.42) over the cfde-inc-v2 gene-set collection.",
       "has_score": [
@@ -61,7 +62,7 @@
         "dapper:ClaimScore.gAwLnBPdcZMSglWrotfRR37rAnhLTDbE"
       ],
       "has_evidence": [
-        "dapper:EvidenceItem.uL48DYumcTnQzhekCcK60EC2SOaYNsG_"
+        "dapper:EvidenceItem.wp2O2rq8qA5PM3uY575uq6tQEnymcOle"
       ],
       "was_generated_by": "dapper:Activity.SYNTHPIGEANRUN",
       "was_attributed_to": [
@@ -75,7 +76,7 @@
   ],
   "index_hints": [
     {
-      "claim_id": "dapper:Claim.KsRXjmGYdgBXWvOAseP544errAn_vaKR",
+      "claim_id": "dapper:Claim.y__8OsI-X3DXnGp6HrUOowzuw2caRTMk",
       "method": "pigean",
       "predicate": "associated_with",
       "subject": {

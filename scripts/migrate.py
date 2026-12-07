@@ -18,6 +18,9 @@ Safety rules:
     only adds rows that are missing, so it is safe to run again: do so after
     deploying the service that maintains the index, to cover objects stored
     between the migration and the deploy.
+  - collection_prefixes (013) is backfilled from every published release's
+    manifest `prefixes` when it is empty. A prefix that conflicts with one
+    already declared is reported and skipped (docs/prefixes.md).
 
 Connection comes from the same env vars the service uses:
   CLAIMS_MYSQL_HOST / CLAIMS_MYSQL_PORT / CLAIMS_MYSQL_USER /
@@ -42,7 +45,7 @@ ALREADY_APPLIED = {1050, 1060, 1061}
 # Post-condition: table -> columns the service requires.
 REQUIRED_COLUMNS = {
     # 006_collections.sql
-    "collections": {"collection_key", "title", "current_release_id"},
+    "collections": {"collection_key", "title", "current_release_id", "organization"},  # 014: organization
     "collection_releases": {"release_id", "collection_key", "version", "manifest", "document",
                             "published_by", "publisher_token_id"},  # 011
     "publish_bundles": {"bundle_sha256", "collection_key", "files", "created_by", "created_at"},  # 011
@@ -78,6 +81,22 @@ REQUIRED_COLUMNS = {
     "release_object_fields": {"collection_key", "version", "object_id", "field", "value", "num"},
     "deposit_objects": {"deposit_id", "object_id", "status"},
     "deposit_edges": {"deposit_id", "seq", "class_name", "subject_id", "object_id", "payload"},
+    # 013_collection_prefixes.sql
+    "collection_prefixes": {"collection_key", "prefix", "expansion", "declared_at", "declared_by", "deposit_id",
+                            "source"},
+    "collection_prefix_history": {"id", "collection_key", "prefix", "expansion", "previous_expansion", "changed_at",
+                                  "changed_by", "deposit_id", "source", "note"},
+    # 014_organizations.sql
+    "users": {"email", "name", "personal_org", "created_at", "last_seen_at"},
+    "organizations": {"org_key", "name", "kind", "created_by", "created_at"},
+    "organization_members": {"org_key", "email", "role", "added_by", "added_at"},
+    "collection_docs": {"collection_key", "page", "position", "title", "markdown", "sha256", "file_id", "updated_at",
+                        "updated_by"},
+    "collection_doc_history": {"id", "collection_key", "page", "change_kind", "title", "markdown", "sha256", "file_id",
+                               "changed_at", "changed_by"},
+    # 015_stars_and_activity.sql
+    "collection_stars": {"collection_key", "email", "starred_at"},
+    "collection_activity_daily": {"collection_key", "day", "query_runs", "new_stars"},
     # 010_device_login.sql
     "device_codes": {"device_code_sha256", "user_code", "status", "client", "host", "ip", "requested_at", "expires_at",
                      "last_polled_at", "decided_by", "decided_at", "token_id"},
@@ -112,6 +131,14 @@ REQUIRED_PRIMARY_KEYS = {
     # 011_publish_push.sql
     "publish_bundles": ["bundle_sha256"],
     "dataset_indexes": ["dataset_id"],
+    # 014_organizations.sql
+    "users": ["email"],
+    "organizations": ["org_key"],
+    "organization_members": ["org_key", "email"],
+    "collection_docs": ["collection_key", "page"],
+    # 015_stars_and_activity.sql
+    "collection_stars": ["collection_key", "email"],
+    "collection_activity_daily": ["collection_key", "day"],
 }
 
 
@@ -296,6 +323,14 @@ def main() -> int:
             offered = rebuild_object_text(svc, progress=progress, after=args.index_text_after, since=args.index_text_since)
             now = svc.execute("SELECT COUNT(*) AS c FROM object_text").fetchone()["c"]
             print(f"indexed object_text: {offered} rows offered from {objects} objects; {indexed} rows before, {now} now")
+        # 013: collections published before collection_prefixes existed declare their prefixes only in their
+        # manifests. Declared once, when the table is empty; a conflict is reported and skipped, never refused.
+        if not svc.execute("SELECT COUNT(*) AS c FROM collection_prefixes").fetchone()["c"]:
+            from service.prefixes import backfill_from_manifests
+
+            svc.commit()
+            for line in backfill_from_manifests(svc, apply=True):
+                print(f"  collection_prefixes: {line}")
     finally:
         svc.close()
     return 0

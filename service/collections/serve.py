@@ -276,11 +276,32 @@ def release_row(con, collection: str, release: str | None = None):
 
 
 def list_collections(con) -> list[dict]:
+    """Every collection with a current release (state `published`), and every object collection whose only
+    releases are open (state `open`: no current release or version; its objects counted over the open releases).
+    `organization` is {key, name} of the organization it belongs to, or null (service/orgs.py)."""
+    from .. import orgs
+
+    rows = con.execute("SELECT c.*, r.version FROM collections c LEFT JOIN collection_releases r "
+                       "ON r.release_id = c.current_release_id ORDER BY c.collection_key").fetchall()
+    named = orgs.refs(con, [c["organization"] for c in rows])
     out = []
-    for c in con.execute("SELECT c.*, r.version FROM collections c LEFT JOIN collection_releases r "
-                         "ON r.release_id = c.current_release_id ORDER BY c.collection_key").fetchall():
+    for c in rows:
+        org = named.get(c["organization"]) if c["organization"] else None
         if c["current_release_id"] is None:
-            continue  # an object collection registered but with no closed release yet
+            # A collection with no closed release: listed when it is an object collection with an open release.
+            definition = con.execute("SELECT definition FROM object_collections WHERE collection_key = ?",
+                                     (c["collection_key"],)).fetchone()
+            if definition is None or not con.execute(
+                    "SELECT 1 FROM object_releases WHERE collection_key = ? AND state = 'open' LIMIT 1",
+                    (c["collection_key"],)).fetchone():
+                continue
+            manifest = _json(definition["definition"])["manifest"]
+            objects = con.execute("SELECT COUNT(DISTINCT object_id) AS n FROM release_objects WHERE collection_key = ?",
+                                  (c["collection_key"],)).fetchone()["n"]
+            out.append({"id": c["collection_key"], "kind": "objects", "title": c["title"],
+                        "description": c["description"], "methods": manifest["methods"], "current_release": None,
+                        "version": None, "datasets": 0, "objects": objects, "state": "open", "organization": org})
+            continue
         n = con.execute("SELECT COUNT(*) AS n FROM release_datasets WHERE release_id = ?",
                         (c["current_release_id"],)).fetchone()["n"]
         manifest = _json(release_row(con, c["collection_key"])["manifest"])["manifest"]
@@ -289,7 +310,8 @@ def list_collections(con) -> list[dict]:
                               (c["collection_key"], c["version"])).fetchone()["n"] if kind == "objects" else 0
         out.append({"id": c["collection_key"], "kind": kind, "title": c["title"], "description": c["description"],
                     "methods": manifest["methods"], "current_release": c["current_release_id"],
-                    "version": c["version"], "datasets": n, "objects": objects})
+                    "version": c["version"], "datasets": n, "objects": objects, "state": "published",
+                    "organization": org})
     return out
 
 

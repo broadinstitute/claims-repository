@@ -1,12 +1,13 @@
-"""Depositing into an object collection with a `claims login` instead of a deposit key (docs/depositing-objects.md).
+"""Depositing into an object collection with an `odore login` instead of a deposit key (docs/depositing-objects.md).
 
 A login (Authorization: Bearer clp_...) may open, fill and close a release of any object collection, with no key
 and no grant. Its deposits and releases are recorded under its token id and email (schema 012), never a key id;
-publicly they are attributed to "claims login", and the admin console shows the email. The key path is unchanged.
+publicly they are attributed to "odore login", and the admin console shows the email. The key path is unchanged.
 """
 from __future__ import annotations
 
 import json
+import os
 
 import tempfile
 import time
@@ -39,6 +40,20 @@ def isolated_db():
     service_db.DB_PATH = saved
 
 
+@pytest.fixture(scope="module", autouse=True)
+def publisher_is_an_admin():
+    """catalog-test is registered on the database (scripts/publish_collection.py's path), so it belongs to no
+    organization: a legacy collection, which a login may write into only as one of the API's admins
+    (service/orgs.py; tests/test_organizations.py covers the organization rules)."""
+    saved = os.environ.get("CLAIMS_ADMIN_EMAILS")
+    os.environ["CLAIMS_ADMIN_EMAILS"] = PUBLISHER
+    yield
+    if saved is None:
+        os.environ.pop("CLAIMS_ADMIN_EMAILS", None)
+    else:
+        os.environ["CLAIMS_ADMIN_EMAILS"] = saved
+
+
 def _con():
     return service_db.connect()
 
@@ -52,10 +67,10 @@ def _rows(sql, params=()):
 
 
 def login(email=PUBLISHER) -> dict:
-    """A publisher token, issued the way `claims login` gets one: {access_token, token_id, email, ...}."""
+    """A publisher token, issued the way `odore login` gets one: {access_token, token_id, email, ...}."""
     con = _con()
     try:
-        started = device_login.start(con, "claims-cli/1", "test-runner", "34.1.2.3")
+        started = device_login.start(con, "odore-cli/1", "test-runner", "34.1.2.3")
         con.commit()
         with con:
             assert device_login.decide(con, device_login.normalize_user_code(started["user_code"]), email, True)
@@ -125,7 +140,7 @@ def test_a_login_opens_fills_and_closes_a_release_without_a_key_or_grant(release
     part = released["part"]
     assert part.status_code == 200, part.text
     receipt = part.json()
-    assert receipt["depositor"] == {"kind": "login", "name": "claims login", "email": PUBLISHER,
+    assert receipt["depositor"] == {"kind": "login", "name": "odore login", "email": PUBLISHER,
                                     "token_id": token["token_id"]}
     assert receipt["collection"] == {"key": "catalog-test", "release": "2026.12.0", "state": "open", "objects": 2}
     closed = released["closed"]
@@ -151,9 +166,9 @@ def test_login_deposits_are_public_as_claims_login_and_show_their_email_only_to_
     receipt = released["part"].json()
     listed = writer.get("/v1/deposits").json()["deposits"]
     mine = next(d for d in listed if d["deposit_id"] == receipt["deposit_id"])
-    assert mine["depositor"] == {"kind": "login", "name": "claims login"}
+    assert mine["depositor"] == {"kind": "login", "name": "odore login"}
     one = writer.get(f"/v1/deposits/{receipt['deposit_id']}").json()
-    assert one["depositor"] == {"kind": "login", "name": "claims login"}
+    assert one["depositor"] == {"kind": "login", "name": "odore login"}
     assert PUBLISHER not in writer.get("/v1/deposits").text and token["token_id"] not in writer.get("/v1/deposits").text
     by_token = writer.get("/v1/deposits", params={"deposited_by": token["token_id"]}).json()
     assert [d["deposit_id"] for d in by_token["deposits"]] == [receipt["deposit_id"]]
@@ -235,7 +250,7 @@ def test_every_deposit_row_names_exactly_one_writer(released, depositor):
     keyed = TestClient(app, headers={"X-API-Key": depositor["key"]})
     assert keyed.post("/v1/deposits", json={"objects": [MECH]}).status_code == 200
     assert released["part"].status_code == 200  # the login's
-    for actor in ({"kind": "login", "name": "claims login", "email": None, "token_id": None},
+    for actor in ({"kind": "login", "name": "odore login", "email": None, "token_id": None},
                   {"kind": "key", "key_id": None, "name": "x"},
                   {"kind": "key", "key_id": "key_0123456789abcdef", "token_id": "tok_0123456789abcdef"},
                   {"kind": "login", "email": "a@b.c", "token_id": "tok_0123456789abcdef", "key_id": "key_1"},
@@ -256,7 +271,7 @@ def test_every_deposit_row_names_exactly_one_writer(released, depositor):
 
 
 def test_still_valid_rechecks_a_login_for_revocation_and_expiry(token):
-    actor = {"kind": "login", "name": "claims login", "email": PUBLISHER, "token_id": token["token_id"]}
+    actor = {"kind": "login", "name": "odore login", "email": PUBLISHER, "token_id": token["token_id"]}
     con = _con()
     try:
         assert api_keys.still_valid(con, actor)
@@ -276,7 +291,7 @@ PLAIN_MANIFEST = """collection: plain-list
 kind: objects
 title: A plain list of gene sets
 methods: [tests]
-dapper_profile: 0.3.0-a1
+dapper_profile: 0.3.1
 """
 GSC = _mint("GeneSetCollection", name="Plain sets", collection_key="plain", version="1")
 SETS = [_mint("GeneSet", name=f"PLAIN_{i}", members=["NOD2"], member_type="gene", n_members=1,
@@ -325,7 +340,7 @@ def test_a_plain_list_collection_holds_members_without_kinds_or_queries(isolated
 # --- registering a definition with a login -------------------------------------------------------------------
 
 def _files(root: Path) -> dict:
-    from claims_cli.push import collection_files
+    from odore_cli.push import collection_files
 
     return collection_files(load_collection(root))
 
@@ -345,7 +360,11 @@ def test_a_login_registers_an_object_collection(isolated_db, token, tmp_path):
     first = writer.post(url, json=body, headers=bearer(token))
     assert first.status_code == 201, first.text
     assert first.json() == {"collection": "login-catalog", "status": "registered", "files": 5, "git_commit": "abc1234",
-                            "queries": ["gap-with-anchors", "gaps-by-disease", "gene-sets-in-collection"]}
+                            "queries": ["gap-with-anchors", "gaps-by-disease", "gene-sets-in-collection"],
+                            # a new collection, created in the publisher's personal organization (service/orgs.py)
+                            "organization": "depositor"}
+    assert _rows("SELECT organization FROM collections WHERE collection_key = 'login-catalog'") == \
+        [{"organization": "depositor"}]
     stored = _rows("SELECT definition, git_commit FROM object_collections WHERE collection_key = 'login-catalog'")[0]
     assert stored["git_commit"] == "abc1234"
     manifest_file = writer.get(f"/v1/objects/{__import__('json').loads(stored['definition'])['manifest_file_id']}")
@@ -364,7 +383,7 @@ def test_a_login_registers_an_object_collection(isolated_db, token, tmp_path):
 
     changed = {**files, "collection.yaml": files["collection.yaml"].replace("title: Test catalog", "title: Renamed catalog")}
     refused = writer.post(url, json={**body, "files": changed}, headers=bearer(token))
-    assert refused.status_code == 409 and "claims objects register --replace" in refused.json()["detail"]
+    assert refused.status_code == 409 and "odore objects register --replace" in refused.json()["detail"]
     replaced = writer.post(url, json={**body, "files": changed, "replace": True}, headers=bearer(token))
     assert replaced.status_code == 200 and replaced.json()["status"] == "replaced"
     assert objects.definition(_con(), "login-catalog")["manifest"]["title"].startswith("Renamed catalog")
@@ -383,7 +402,7 @@ def test_registering_refuses_what_is_not_an_object_collection(isolated_db, token
     files = _files(pigean)
     key = load_collection(pigean).key
     refused = writer.post(f"/v1/publish/objects/{key}:register", json={"files": files}, headers=bearer(token))
-    assert refused.status_code == 409 and "claims release publish" in refused.json()["detail"]
+    assert refused.status_code == 409 and "odore release publish" in refused.json()["detail"]
 
     plain = {"collection.yaml": PLAIN_MANIFEST.replace("plain-list", "other-key")}
     wrong = writer.post("/v1/publish/objects/not-this-key:register", json={"files": plain}, headers=bearer(token))

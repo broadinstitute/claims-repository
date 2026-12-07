@@ -1,4 +1,4 @@
-"""Publishing into a deployed service with a `claims login` token (docs/publishing-to-a-deployment.md).
+"""Publishing into a deployed service with an `odore login` token (docs/publishing-to-a-deployment.md).
 
 The acceptance test: the same release published directly into a local deployment (SQLite plus a Parquet
 index on disk) and pushed over HTTP (its Parquet index into a bucket, here a file:// one) records the same
@@ -20,7 +20,7 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from claims_cli import push
+from odore_cli import push
 from service import db as service_db
 from service import device_login, publish_api
 from service.app import app
@@ -90,7 +90,7 @@ def api(pushed_db):
 def token(pushed_db):
     con = service_db.connect()
     try:
-        started = device_login.start(con, "claims-cli/1", "test-runner", "34.1.2.3")
+        started = device_login.start(con, "odore-cli/1", "test-runner", "34.1.2.3")
         con.commit()
         with con:
             assert device_login.decide(con, device_login.normalize_user_code(started["user_code"]), PUBLISHER, True)
@@ -423,7 +423,7 @@ def test_the_contract_lists_the_publish_routes():
 
 
 def test_the_cli_publishes_with_api_and_workers(api, token, pushed_db, bucket, tmp_path):
-    """`claims release publish ... --api URL --workers 2`, as a server runs it."""
+    """`odore release publish ... --api URL --workers 2`, as a server runs it."""
     import os
     import shutil
     import subprocess
@@ -438,12 +438,18 @@ def test_the_cli_publishes_with_api_and_workers(api, token, pushed_db, bucket, t
     (col_dir / "releases" / "0.5.0-cli.yaml").write_text(yaml.safe_dump(spec))
     env = {**{k: v for k, v in os.environ.items() if k not in ("CLAIMS_MYSQL_HOST", "CLAIMS_DB", "CLAIMS_INDEX_DIR")},
            "CLAIMS_TOKEN": token["access_token"], "XDG_CONFIG_HOME": str(tmp_path / "config")}
-    base = [sys.executable, "-m", "claims_cli.main", "--db", str(tmp_path / "local.db"), "--index-dir",
+    base = [sys.executable, "-m", "odore_cli.main", "--db", str(tmp_path / "local.db"), "--index-dir",
             str(tmp_path / "index"), "release", "publish", str(col_dir), "0.5.0-cli"]
     out = subprocess.run(base + ["--api", api, "--index-to", bucket, "--workers", "2"], cwd=ROOT, env=env,
                          capture_output=True, text=True)
     assert out.returncode == 0, out.stderr + out.stdout
     assert f"publishing to {api}" in out.stdout and f"at {api}" in out.stdout and "recorded     2 datasets" in out.stdout
+    # The collection's docs pages, when its manifest lists any, are sent once the release is recorded.
+    listed = yaml.safe_load((col_dir / "collection.yaml").read_text()).get("docs") or []
+    if listed:
+        assert f"docs         pigean: {len(listed)} page(s)" in out.stdout
+        served = httpx.get(f"{api}/v1/collections/pigean/docs").json()["pages"]
+        assert [p["page"] for p in served] == [d["page"] for d in listed]
     con = service_db.connect(pushed_db)
     try:
         assert con.execute("SELECT published_by FROM collection_releases WHERE version = '0.5.0-cli'").fetchone()[0] \
@@ -680,3 +686,26 @@ def test_prewarm_reads_every_current_release_into_a_fresh_cache(api, token, push
     assert all((store.cache.dir(d) / ".checked").exists() for d in current)
     monkeypatch.delenv("CLAIMS_INDEX_PREWARM")
     assert service_app.start_index_prewarm() is None
+
+
+def test_a_pushed_collection_stays_in_its_organization(api, token, pushed_db, bucket):
+    """The first :begin created pigean in the publisher's personal organization (service/orgs.py); every later
+    release kept it there (record_release updates the row, never replaces it), and a login outside it may not push."""
+    con = service_db.connect()
+    try:
+        releases = _rows(con, "SELECT COUNT(*) FROM collection_releases WHERE collection_key = 'pigean'")[0][0]
+        assert releases >= 2
+        assert _rows(con, "SELECT organization FROM collections WHERE collection_key = 'pigean'") == [("publisher",)]
+        started = device_login.start(con, "odore-cli/1", "outsider", "34.1.2.3")
+        con.commit()
+        with con:
+            device_login.decide(con, device_login.normalize_user_code(started["user_code"]), "outsider@example.org", True)
+        outsider = device_login.exchange(con, started["device_code"])
+    finally:
+        con.close()
+    col = load_collection(COLLECTION)
+    refused = _send(api, outsider, "POST", "9.9.9-outsider:begin", {"files": push.collection_files(col),
+                                                                     "index_location": bucket})
+    assert refused.status_code == 403 and "organization publisher" in refused.json()["detail"]
+    listed = {c["id"]: c for c in httpx.get(f"{api}/v1/collections").json()["collections"]}
+    assert listed["pigean"]["organization"] == {"key": "publisher", "name": "publisher"}

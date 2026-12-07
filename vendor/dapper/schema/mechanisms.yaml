@@ -10,7 +10,7 @@ description: >-
   holds structure and scope, not an assessment: Claims assess the
   Proposition that references it, or its links one at a time.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

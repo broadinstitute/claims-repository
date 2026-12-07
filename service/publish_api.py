@@ -1,4 +1,4 @@
-"""Publishing a release into this service with a `claims login` token (docs/publishing-to-a-deployment.md).
+"""Publishing a release into this service with an `odore login` token (docs/publishing-to-a-deployment.md).
 
 The publishing machine reads and checks the result files (publish.read_dataset), builds each dataset's
 Parquet index, and puts it in a bucket the data's owner keeps; this service is told where, reads the index
@@ -16,6 +16,15 @@ An object collection (kind: objects) is not pushed: its releases are built from 
 registered here with the same sign-in (docs/depositing-objects.md):
 
     POST /v1/publish/objects/{collection}:register                its files -> registered, unchanged or refused
+
+A collection's docs (markdown pages, service/collection_docs.py) are pushed on their own, with the same sign-in:
+
+    PUT  /v1/publish/{collection}/docs                            {pages: [{page, title, markdown}]} -> the set
+
+Who may (service/orgs.py, docs/organizations.md): a member of the collection's organization; for a new collection,
+a member of the organization the request names (`organization`, the CLI's --org; default the user's personal
+organization), which the collection is then created in (at :begin, or at :register); for a legacy collection (no
+organization), one of the API's admins. Every route here checks it; the answer otherwise is 403.
 """
 from __future__ import annotations
 
@@ -37,7 +46,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from . import db, device_login
+from . import collection_docs, db, device_login, orgs
 from .collections import identity as idn
 from .collections import index_bucket
 from .collections import store as cstore
@@ -166,6 +175,10 @@ def _call(fn, *args):
     con = db.connect()
     try:
         return fn(con, *args)
+    except orgs.OrgError as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.detail)
+    except collection_docs.DocsError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     except Conflict as exc:
         raise HTTPException(status_code=409, detail=str(exc))
     except Busy as exc:
@@ -241,7 +254,7 @@ def _named_files(files: dict, objects: bool = False) -> set[str]:
         raise pub.PublishError(f"{doc.get('collection')} is an object collection: its releases are built from deposits")
     if objects and doc.get("kind") != "objects":
         raise Conflict(f"{doc.get('collection')} is a file collection, not an object collection (kind: objects): "
-                       "publish its releases with `claims release publish --api`")
+                       "publish its releases with `odore release publish --api`")
     named = {"collection.yaml"}
     for block in ("templates", "queries"):
         value = doc.get(block) or []
@@ -411,7 +424,16 @@ def _chunked(con, sql: str, ids: list, column: str, params: tuple = ()) -> set:
     return found
 
 
+def _authorize(con, collection: str, body: dict, publisher: dict, first: bool = False) -> dict:
+    """Whether this login may publish to the collection (service/orgs.py): {organization, new}. `first`: the
+    request that may create the collection, which makes the user's row (and personal organization) first."""
+    if first:
+        orgs.ensure_user(con, publisher["email"])
+    return orgs.authorize_publish(con, publisher["email"], collection, body.get("organization"))
+
+
 def begin(con, collection: str, version: str, body: dict, publisher: dict) -> dict:
+    decision = _authorize(con, collection, body, publisher, first=True)
     index_location = body.get("index_location")
     try:
         index_bucket.parse(index_location)
@@ -429,6 +451,9 @@ def begin(con, collection: str, version: str, body: dict, publisher: dict) -> di
     target = pub.SqlTarget(con)
     existing = target.existing_release(collection, version)
     with con:
+        if decision["new"]:  # the collection is created in the organization, so the rest of the push finds it there
+            orgs.claim_collection(con, collection, bundle.col.doc["title"], bundle.col.doc.get("description"),
+                                  decision["organization"])
         con.execute(f"{con.dialect.insert_or_ignore} publish_bundles (bundle_sha256, collection_key, files, "
                     "created_by, created_at) VALUES (?, ?, ?, ?, ?)",
                     (digest, collection, json.dumps({"files": files, "prefix": prefix}), publisher["email"],
@@ -436,9 +461,15 @@ def begin(con, collection: str, version: str, body: dict, publisher: dict) -> di
         device_login._audit(con, "release_publish_started", publisher["email"],
                             f"{collection} {version} with {publisher['token_id']}, bundle {digest[:12]}")
     return {"bundle": digest, "collection": collection, "version": version, "index_location": index_location,
+            "organization": decision["organization"],
             "existing_release_id": existing["release_id"] if existing else None,
             "existing_was_revision_of": existing["was_revision_of"] if existing else None,
             "current_release_id": target.current_release_id(collection)}
+
+
+def check_route_body(con, collection: str, body: dict, publisher: dict) -> dict:
+    _authorize(con, collection, body, publisher)
+    return check(con, body)
 
 
 def check(con, body: dict) -> dict:
@@ -479,6 +510,7 @@ def put_dataset(con, collection: str, dataset_id: str, body: dict, publisher: di
     """Register one dataset whose Parquet index is in the push's bucket: its files are read, checked against
     their sha256, and every identifier, metric and edge in them is computed again from their values before
     the dataset's control rows are recorded. No row is stored here."""
+    _authorize(con, collection, body, publisher)
     bundle = _bundle(con, collection, body.get("bundle"))
     vocab = bundle.vocab()
     ds = _dataset(bundle, vocab, dataset_id, body.get("dataset"))
@@ -561,6 +593,7 @@ def finish(con, collection: str, version: str, body: dict, publisher: dict) -> d
     publication Activity, manifest, template, query and vocabulary Files (all computed here), its members' Dataset
     and result File records (recomputed), their run Activities, the mint contexts' Activities (computed here),
     and only the provenance nodes its provenance record names."""
+    decision = _authorize(con, collection, body, publisher, first=True)
     bundle = _bundle(con, collection, body.get("bundle"))
     col = bundle.col
     _refuse_object_collection(con, collection)
@@ -591,6 +624,10 @@ def finish(con, collection: str, version: str, body: dict, publisher: dict) -> d
             return {"release_id": release["id"], "collection": collection, "version": version,
                     "already_recorded": True}
         members = _members(con, collection, release)
+        if decision["new"]:  # a push begun before collections belonged to organizations
+            with con:
+                orgs.claim_collection(con, collection, col.doc["title"], col.doc.get("description"),
+                                      decision["organization"])
         publication = pub.publication_doc(col, version, code_version)
         previous = target.current_release_id(collection)
         expected = pub.release_doc(col, version, members, publication["id"], previous, bundle.manifest_file,
@@ -710,22 +747,27 @@ def register_objects(con, collection: str, body: dict, publisher: dict) -> dict:
         record, file_docs = objects.build_definition(col, prefix)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
+    orgs.ensure_user(con, publisher["email"])
     with _lock(con, "register", collection, f"registering {collection}"):
+        decision = orgs.authorize_publish(con, publisher["email"], collection, body.get("organization"))
         registered = objects.definition(con, collection)
         if registered is None and con.execute("SELECT 1 FROM collections WHERE collection_key = ?",
                                               (collection,)).fetchone():
-            raise Conflict(f"{collection} is a file collection: publish its releases with `claims release publish "
+            raise Conflict(f"{collection} is a file collection: publish its releases with `odore release publish "
                            "--api`; an object collection needs a key of its own")
         out = {"collection": collection, "queries": sorted(record["queries"]), "files": len(file_docs),
-               "git_commit": git_commit}
+               "git_commit": git_commit, "organization": decision["organization"]}
         if registered == record:
             return {**out, "status": "unchanged"}
         if registered is not None and not replace:
             raise Conflict(f"{collection} is registered with a different definition. Releases already opened keep "
-                           "theirs; to register this one for new releases, run `claims objects register --replace` "
+                           "theirs; to register this one for new releases, run `odore objects register --replace` "
                            "(or send \"replace\": true)")
         status = "replaced" if registered is not None else "registered"
         with con:
+            if decision["new"]:  # the row first, in its organization: store_definition then keeps it
+                orgs.claim_collection(con, collection, col.doc["title"], col.doc.get("description"),
+                                      decision["organization"])
             objects.store_definition(con, col, record, file_docs, git_commit)
             device_login._audit(con, "object_collection_registered", publisher["email"],
                                 f"{collection} {status} with {publisher['token_id']} at {git_commit or '-'}")
@@ -763,7 +805,7 @@ async def check_route(collection: str, version: str, request: Request,
     """Which of these datasets are stored and which of these mint contexts are recorded."""
     _names(collection, version)
     body = await _body(request)
-    return await run_in_threadpool(_call, check, body)
+    return await run_in_threadpool(_call, check_route_body, collection, body, publisher)
 
 
 @router.put("/{collection}/{version}/datasets/{dataset_id}")
@@ -788,3 +830,31 @@ async def finish_route(collection: str, version: str, request: Request,
     _names(collection, version)
     body = await _body(request)
     return await run_in_threadpool(_call, finish, collection, version, body, publisher)
+
+
+# --- a collection's docs -------------------------------------------------------------------------------------------
+
+def push_docs(con, collection: str, body: dict, publisher: dict) -> dict:
+    """Replace a collection's docs pages (service/collection_docs.py). The collection must exist: it is created by
+    a push's :begin or a :register, not by its docs."""
+    unknown = sorted(set(body) - {"pages", "organization"})
+    if unknown:
+        raise collection_docs.DocsError(f"send {{pages: [{{page, title, markdown}}]}}, not {unknown[:3]}")
+    pages = collection_docs.check_pages(body.get("pages"))
+    orgs.ensure_user(con, publisher["email"])
+    exists, _ = orgs.collection_org(con, collection)
+    if not exists:
+        raise orgs.NotFound(f"no collection {collection!r}: publish or register it first, then push its docs")
+    orgs.authorize_publish(con, publisher["email"], collection, body.get("organization"))
+    with con:
+        return collection_docs.push(con, collection, pages, publisher["email"])
+
+
+@router.put("/{collection}/docs")
+async def docs_route(collection: str, request: Request, publisher: dict = Depends(device_login.require_publisher)):
+    """Replace the collection's docs pages with these, in this order: {collection, pages: [{page, title, file_id,
+    changed}]}."""
+    if not KEY_RE.match(collection):
+        raise HTTPException(status_code=404, detail=f"{collection!r} is not a collection key.")
+    body = await _body(request)
+    return await run_in_threadpool(_call, push_docs, collection, body, publisher)

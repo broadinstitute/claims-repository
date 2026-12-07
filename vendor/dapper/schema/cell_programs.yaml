@@ -10,7 +10,7 @@ description: >-
   as distinct from a cell TYPE (a Cell Ontology class), which is what lineage
   a cell belongs to rather than what functional state it is in.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

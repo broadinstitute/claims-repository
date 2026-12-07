@@ -42,7 +42,9 @@ type Query {
   resolver URL template (how any dapper ID becomes a shareable link), and the
   dapper prefix expansions — vocabulary namespace (classes/slots) kept
   deliberately distinct from the instance namespace this resolver serves.
-  Mirrors /v1/vocabulary's identifier_resolution block.
+  These are the only repository-wide prefixes: every other prefix belongs to
+  a collection (docs/prefixes.md). Mirrors /v1/vocabulary's
+  identifier_resolution block.
   """
   identifierResolution: JSON!
 }

@@ -66,7 +66,7 @@ def _gql(query, variables=None):
 def test_health():
     body = client.get("/v1/health").json()
     assert body["status"] == "ok"
-    assert body["dapper_profile"] == "0.3.0-a1"
+    assert body["dapper_profile"] == "0.3.1"
 
 
 def test_swagger_docs_and_contract():
@@ -276,7 +276,9 @@ def test_resolver_returns_consistent_documents():
         assert keys[0] == "id" and keys[1] == "class_name", (oid, keys[:2])
         assert body["id"] == oid
         assert body["class_name"] == cls
-        assert keys[2:] == sorted(keys[2:]), oid
+        # The stored slots sorted, then the presentation-only members (docs/prefixes.md).
+        assert keys[-2:] == ["collections", "links"], oid
+        assert keys[2:-2] == sorted(keys[2:-2]), oid
         gql = _gql(f'{{ dapperObject(id: "{oid}") }}')
         assert gql["data"]["dapperObject"]["id"] == oid
 
@@ -905,7 +907,8 @@ def test_kpn_trait_ids_name_the_phenotype():
                                           "WHERE collection = 'pig-v1'")} == {"KPN.TRAIT:9000002"}
     vocab = client.get("/v1/vocabulary").json()
     assert vocab["trait_registry"]["version"] == "v0.0.2"
-    assert vocab["identifier_resolution"]["prefixes"]["KPN.TRAIT"].startswith("https://")
+    # No repository-wide prefix table: KPN.TRAIT is a collection's prefix, not a reserved one (docs/prefixes.md).
+    assert "KPN.TRAIT" not in vocab["identifier_resolution"]["prefixes"]
 
 
 def test_local_dev_and_synthetic_ids_are_not_depositable():
@@ -920,7 +923,7 @@ def test_local_dev_and_synthetic_ids_are_not_depositable():
     # At a DAPPER-ID-1 address, content that does not hash to it is refused.
     _deposit(_bundle())
     stored = client.get(ids("/v1/objects/dapper:Proposition.SYNTHG01")).json()
-    altered = {k: v for k, v in stored.items() if k != "class_name"} | {"statement": "ALTERED"}
+    altered = {k: v for k, v in stored.items() if k not in ("class_name", "collections", "links")} | {"statement": "ALTERED"}
     resp = client.post("/v1/deposits", json={"objects": [altered]})
     assert resp.status_code == 400 and "not the DAPPER-ID-1 address of this content" in resp.json()["detail"]
     assert client.get(ids("/v1/objects/dapper:Proposition.SYNTHG01")).json()["statement"] == stored["statement"]
@@ -1248,7 +1251,8 @@ def test_numbers_strings_and_nesting_must_be_interoperable():
     from service.collections import identity as idn
 
     def post(raw):  # a raw body: the deposit's dapper_version is added to its text
-        raw = raw[:-1] + ',"dapper_version":"%s"}' % idn.DAPPER_VERSION if raw.endswith("}") else raw
+        raw = (raw[:-1] + ',"dapper_version":"%s","collection":"test-deposits"}' % idn.DAPPER_VERSION
+               if raw.endswith("}") else raw)
         return client.post("/v1/deposits", content=raw.encode(), headers={"Content-Type": "application/json"})
     huge = "dapper:File." + "H" * 32
     for value in (10 ** 30, 2 ** 53, -(2 ** 53), 10 ** 400):

@@ -32,6 +32,9 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-bar: var(--bar);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-brand-accent: var(--brand-accent);
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -65,6 +68,12 @@
   --sidebar-border: #D4D4D8;
   /* Single-series bars: the ink ramp, one step off pure ink. */
   --bar: #3f3f46;
+  /* OpenDORE brand (public site only): Broad Institute blue and red, per Brandfetch, unverified against an official
+     palette. Change them here. Contrast (WCAG 2.1): --brand on #FAFAFA 5.2:1, on #FFFFFF 5.4:1, on the header
+     #F3F3F5 4.9:1; white on --brand 5.4:1; --brand-accent on #FFFFFF 7.9:1. */
+  --brand: #006DB6;
+  --brand-foreground: #FFFFFF;
+  --brand-accent: #A50E11;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -93,7 +102,20 @@
     --sidebar-accent-foreground: #E8E8E6;
     --sidebar-border: #262727;
     --bar: #a1a1aa;
+    /* Lighter steps of the same hues for dark backgrounds: --brand on #0A0A0A 7.5:1, on cards #1C1D1D 6.4:1;
+       #0A0A0A on --brand 7.5:1; --brand-accent on #0A0A0A 6.5:1, on cards 5.6:1. */
+    --brand: #4FA6E8;
+    --brand-foreground: #0A0A0A;
+    --brand-accent: #F0696C;
   }
+}
+
+/* The public site (PublicShell): primary buttons and focus rings take the brand colour. The admin console keeps
+   the ink palette; it never renders inside .site. */
+.site {
+  --primary: var(--brand);
+  --primary-foreground: var(--brand-foreground);
+  --ring: var(--brand);
 }
 
 @layer base {

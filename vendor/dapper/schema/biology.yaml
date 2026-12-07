@@ -7,7 +7,8 @@ description: >-
   source-reported ancestry grouping (`AncestryEnum`, mapped to HANCESTRO) and
   `TraitContext` the trait measured or analysed, as a catalog CURIE.
   `TissueContext` (UBERON), `CellTypeContext` (CL), `CellLineContext`
-  (Cellosaurus, CLO or EFO) and `OrganismContext` (NCBITaxon) say where a
+  (Cellosaurus, CLO or EFO), `OrganismContext` (NCBITaxon) and
+  `DevelopmentalStageContext` (MmusDv, HsapDv or UBERON) say where or when a
   proposition is claimed to hold or where evidence was obtained. Each names
   one ontology term rather than an enum value, so the ontology's hierarchy
   stays usable (a colonic epithelial cell is an epithelial cell); look terms
@@ -15,7 +16,7 @@ description: >-
   its contexts in `contexts`, e.g. `[{context_type: AncestryContext,
   ancestry: AA}, {context_type: TraitContext, trait: KPN.TRAIT:0000096}]`.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string
@@ -28,7 +29,10 @@ prefixes:
   dapper_type: https://broadinstitute.github.io/dapper/model/reference/types/
   linkml: https://w3id.org/linkml/
   schema: http://schema.org/
+  biolink: https://w3id.org/biolink/vocab/
   HANCESTRO: http://purl.obolibrary.org/obo/HANCESTRO_
+  HsapDv: http://purl.obolibrary.org/obo/HsapDv_
+  MmusDv: http://purl.obolibrary.org/obo/MmusDv_
   KPN.TRAIT: https://broadinstitute.github.io/kpn-data-models/kpn.trait/
   EFO: http://identifiers.org/efo/
   UBERON: http://purl.obolibrary.org/obo/UBERON_
@@ -183,6 +187,26 @@ slots:
     description: >-
       NCBI Taxonomy term for the organism, e.g. NCBITaxon:9606 (human) or
       NCBITaxon:10090 (mouse).
+  developmental_stage:
+    is_a: relationship
+    mixins: [hashable]
+    range: uriorcurie
+    slot_uri: dapper:developmental_stage
+    close_mappings:
+      - biolink:stage_qualifier
+    id_prefixes:
+      - MmusDv
+      - HsapDv
+      - UBERON
+    pattern: '^[A-Za-z][A-Za-z0-9._-]*:\S+$'
+    description: >-
+      Life-cycle stage term: Mouse Developmental Stages (MmusDv) for mouse,
+      e.g. MmusDv:0000026 (Theiler stage 19, embryonic day 11.5); Human
+      Developmental Stages (HsapDv) for human, e.g. HsapDv:0000054 (17th week
+      post-fertilization); UBERON life-cycle stages for other species, e.g.
+      UBERON:0000068 (embryo stage). The same choice as the CELLxGENE 5.3.0
+      schema's development stage. Use the most specific term the source
+      supports.
 
 # ===========================================================================
 # CLASSES
@@ -242,6 +266,18 @@ classes:
       - cell_line
     slot_usage:
       cell_line:
+        required: true
+
+  DevelopmentalStageContext:
+    is_a: Context
+    description: >-
+      The developmental or life-cycle stage a record applies to: an embryonic
+      day, a postnatal age, a fetal week. Developmental findings often hold at
+      one stage only, so the stage is part of where a proposition holds.
+    slots:
+      - developmental_stage
+    slot_usage:
+      developmental_stage:
         required: true
 
   OrganismContext:
