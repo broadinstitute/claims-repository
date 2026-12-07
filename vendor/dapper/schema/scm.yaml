@@ -17,7 +17,7 @@ description: >-
   the estimands it would measure, any instruments, and what each tested
   proposition predicts each estimand will show.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

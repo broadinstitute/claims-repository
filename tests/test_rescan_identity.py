@@ -47,7 +47,7 @@ def test_an_unchanged_object_is_the_same_under_both_versions(versions):
     prop = stored(old, "Proposition", {"statement": "Gene A is associated with trait T.", "proposition_kind": "RESULT"})
     row = scan(db([("Proposition", prop)]), versions)[prop["id"]]
     assert row["status"] == "same"
-    assert row["minted_under"] == "0.2.1-a1 0.3.0-a1"
+    assert row["minted_under"] == "0.2.1-a1 0.3.1"
     assert row["changed_slots"] == ""
 
 

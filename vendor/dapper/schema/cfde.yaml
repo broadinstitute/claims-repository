@@ -6,7 +6,7 @@ description: >-
   properties, as found in dig.geneset provenance graphs. Adds C2M2
   identifiers and portal links; C2M2 field names are kept as attribute names.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

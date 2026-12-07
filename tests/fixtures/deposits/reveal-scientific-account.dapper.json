@@ -653,7 +653,7 @@
   ],
   "scientific_accounts": [
     {
-      "id": "dapper:ScientificAccount.2NHiPvUfp0IFaE-8HIfyML9C7lwbuoCI",
+      "id": "dapper:ScientificAccount.bl3pJukUqDP68mU25H_eKfcgbvgHBpa0",
       "name": "Genes and gene programs in a shared CAD-in-T2D mechanism",
       "context": "A CAD-in-T2D evidence slice used to investigate the selected broader CAD gap. This authored design packet combines captured CFDE observations with explicitly illustrative KG membership assertions. No live agent ran.",
       "component_claims": [
@@ -684,7 +684,8 @@
       ],
       "framing": [
         "dapper:KnowledgeGap.zNV20nhHamt-a4CeAktQQPoAivOJe6xk"
-      ]
+      ],
+      "account_kind": "APPRAISAL"
     }
   ],
   "used_edges": [

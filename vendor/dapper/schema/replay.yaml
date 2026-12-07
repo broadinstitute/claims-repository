@@ -9,7 +9,7 @@ description: >-
   deterministic replay mechanism, so the two are deliberately not
   interchangeable.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string

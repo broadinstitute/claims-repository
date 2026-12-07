@@ -24,7 +24,7 @@ description: >-
   dapper.yaml imports them all. A project that needs only attribution and
   provenance can import this module alone.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 # ---------------------------------------------------------------------------
 # MIRRORING INVARIANT (NIH/OD — the profile's hard rule)
@@ -102,6 +102,33 @@ prefixes:
   HP: http://purl.obolibrary.org/obo/HP_
   GO: http://purl.obolibrary.org/obo/GO_
   CL: http://purl.obolibrary.org/obo/CL_
+  # Ontologies whose terms describe a procedure's steps (ActivityStep): the
+  # technique, what took part and in what role, and the settings applied.
+  OBI: http://purl.obolibrary.org/obo/OBI_
+  COB: http://purl.obolibrary.org/obo/COB_
+  RO: http://purl.obolibrary.org/obo/RO_
+  BFO: http://purl.obolibrary.org/obo/BFO_
+  IAO: http://purl.obolibrary.org/obo/IAO_
+  PATO: http://purl.obolibrary.org/obo/PATO_
+  EUPATH: http://purl.obolibrary.org/obo/EUPATH_
+  UO: http://purl.obolibrary.org/obo/UO_
+  CHEBI: http://purl.obolibrary.org/obo/CHEBI_
+  STATO: http://purl.obolibrary.org/obo/STATO_
+  NCIT: http://purl.obolibrary.org/obo/NCIT_
+  SO: http://purl.obolibrary.org/obo/SO_
+  EDAM: http://identifiers.org/edam/
+  EFO: http://identifiers.org/efo/
+  SIO: http://identifiers.org/sio/
+  pplan: http://purl.org/net/p-plan#
+  # W3C Web Annotation: the selectors a ValueLocator and a text span mirror.
+  oa: http://www.w3.org/ns/oa#
+  # SPAR Document Components Ontology: figures and their labels (class list
+  # read at sparontologies.github.io/doco on 2026-12-03; it has no class for a
+  # part of a figure).
+  DoCO: http://purl.org/spar/doco/
+  bioschemas: https://bioschemas.org/
+  # COAR Access Rights vocabulary (concept pages read on 2026-12-03).
+  coar_access: http://purl.org/coar/access_right/
   HGNC: http://identifiers.org/hgnc/
   # HGNC.SYMBOL is declared per document (the claims repository maps it to
   # https://identifiers.org/hgnc.symbol:), not here: the linter's canonical
@@ -135,6 +162,101 @@ imports:
 # ENUMS
 # ===========================================================================
 enums:
+  ValueQualifierEnum:
+    description: >-
+      How a reported number relates to the quantity when the source gives a
+      bound or an approximation instead of an exact value. Omission means the
+      value is as reported, exactly.
+    permissible_values:
+      GREATER_THAN:
+        description: The quantity is above the value ("over fourfold", "P > 0.05").
+      AT_LEAST:
+        description: The quantity is the value or above ("at least three donors").
+      LESS_THAN:
+        description: The quantity is below the value ("fewer than 10", "P < 0.001").
+      AT_MOST:
+        description: The quantity is the value or below ("up to 20%").
+      APPROXIMATELY:
+        description: The quantity is near the value ("around 90%", "nearly 5%").
+  ParticipationEnum:
+    description: >-
+      How a thing takes part in a step of a procedure. Every value is a
+      relation of OBI or the Relation Ontology; DAPPER defines none of its own.
+      Biolink's `has input`, `has output` and `has participant` map to the same
+      relations.
+    permissible_values:
+      HAS_INPUT:
+        meaning: OBI:0000293
+        description: >-
+          The step was specified to take this in: material it acts on or
+          consumes, or data it reads (OBI has specified input; broader
+          RO:0002233 has input).
+        broad_mappings:
+          - RO:0002233
+        close_mappings:
+          - biolink:has_input
+          - prov:used
+      HAS_OUTPUT:
+        meaning: OBI:0000299
+        description: >-
+          The step was specified to produce this: material or data (OBI has
+          specified output; broader RO:0002234 has output).
+        broad_mappings:
+          - RO:0002234
+        close_mappings:
+          - biolink:has_output
+          - prov:generated
+      HAS_PARTICIPANT:
+        meaning: RO:0000057
+        description: >-
+          The thing was involved in the step in some other way: the device or
+          software that carried it out, a reagent that is neither the material
+          acted on nor a product.
+        close_mappings:
+          - biolink:has_participant
+  AnalysisSettingEnum:
+    description: >-
+      Kinds of setting for which no term was found in an established ontology.
+      A ProcessAttribute names its kind with an ontology term in
+      `has_attribute_type` wherever one exists (EFO:0000724 timepoint, for the
+      time a sample or observation is taken; PATO:0001309 duration, PATO:0000033 concentration of, PATO:0000146
+      temperature, OBI:0000984 dose, IAO:0000129 version number) and uses one
+      of these values only otherwise. Each value records what was searched, in
+      the Ontology Lookup Service on 2026-12-02; the searches were two or three
+      queries per ontology, not exhaustive. Replace a value with a term when
+      one is found.
+    permissible_values:
+      STRATIFIED_BY:
+        description: >-
+          The variable an analysis was stratified on ("stratified by
+          geographic area"). Searched OBI, STATO, EFO, NCIT. Nearest:
+          STATO:0000096 population stratification prior to sampling, which is
+          a sampling step and not a stratified analysis.
+      ADJUSTED_FOR:
+        description: >-
+          A variable a model was adjusted for ("adjusted for age and sex").
+          Searched OBI, STATO, EFO, NCIT. Nearest: OBI:0000750 study design
+          independent variable (wider) and NCIT:C209462 Confounding Variable
+          (a claim about the variable that the text may not make).
+      ANALYSIS_THRESHOLD:
+        description: >-
+          A cutoff an analysis applied ("r2 > 0.5", "adjusted P < 0.05").
+          Searched OBI, STATO, EFO, NCIT. Nearest: OBI:0000172, which is
+          specific to flow cytometry.
+      MATCHED_ON:
+        description: >-
+          A variable cases and controls, or compared groups, were matched on
+          ("matched on age, sex and general practice"); the variable goes in
+          `has_qualitative_value`. Searched OBI, STATO, EFO and NCIT on
+          2026-12-03. Nearest: OBI:0500005 matched pairs design and
+          NCIT:C142604 Matched-Pair Design, which name the design and not the
+          variable matched on.
+      REPLICATE_COUNT:
+        description: >-
+          How many replicates a step was run in. The kinds of replicate have
+          terms (EFO:0002091 biological replicate, EFO:0002090 technical
+          replicate) and go in `has_qualitative_value`; a term for the count
+          was not found in OBI, EFO or STATO.
   ResourceTypeEnum:
     description: DataCite-style resource type (resourceTypeGeneral) for the returned entity.
     permissible_values:
@@ -213,11 +335,141 @@ enums:
         description: DataCite relationType "IsReferencedBy".
 
   AccessLevelEnum:
-    description: Coarse access classification for the dataset.
+    description: >-
+      Coarse access classification for the dataset: what a reader must do to
+      obtain it. The values map to the COAR Access Rights vocabulary
+      (open, embargoed, restricted, metadata only) and to the GA4GH tiers of
+      Dyke et al. 2018 (doi:10.1038/s41431-018-0219-y): open, registered and
+      controlled access. `registered`, `embargoed` and `in_place` were added
+      in 0.3.0-a1 for data that papers deposit that way and that `public` and
+      `controlled` misdescribe. No ontology term was found for registered
+      access or for analysis in place: the Ontology Lookup Service (all
+      ontologies, DUO and NCIT among them) was searched on 2026-12-03 for
+      "registered access", "trusted research environment" and "data
+      enclave". The conditions of use themselves are DUO terms
+      (DataUseTerm).
     permissible_values:
       public:
+        meaning: coar_access:c_abf2
+        description: >-
+          Open access: online and free to all without registration (COAR
+          open access).
+      registered:
+        broad_mappings:
+          - coar_access:c_16ec
+        description: >-
+          Open to anyone who registers and accepts the terms of use, with no
+          review of a project: GA4GH registered access (a sign-in to a
+          repository, a click-through agreement).
       controlled:
+        broad_mappings:
+          - coar_access:c_16ec
+        description: >-
+          Released to qualified researchers who apply, project by project,
+          and whose application a data access committee reviews (GA4GH
+          controlled access, also called managed access; EGA, dbGaP).
+      embargoed:
+        meaning: coar_access:c_f1cf
+        description: >-
+          Deposited but not yet released; open from a stated date or event
+          (COAR embargoed access). A deposit a paper cites that is not yet
+          public.
+      in_place:
+        related_mappings:
+          - coar_access:c_14cb
+        description: >-
+          Never released: approved users analyse the data where they are held
+          (a trusted research environment or safe haven) and only reviewed
+          outputs leave. Anyone else gets the metadata and the outputs (COAR
+          metadata only access describes what an outside reader gets).
       mixed:
+        description: The resource combines parts with different access levels.
+  DerivationOperationEnum:
+    description: >-
+      How a number is computed from values read in files, so a verifier can
+      compute it again. Each value is a STATO statistic where STATO has one;
+      STATO has no product or percentage. Only operations a verifier can
+      recompute exactly from the values it reads: a fitted model or a test
+      statistic is an Activity, not a derivation. Added in 0.3.0-a1.
+    permissible_values:
+      SUM:
+        meaning: STATO:0000669
+        description: The values added.
+      MEAN:
+        meaning: STATO:0000573
+        description: The arithmetic mean of the values.
+      MEDIAN:
+        meaning: STATO:0000574
+        description: The median of the values.
+      COUNT:
+        close_mappings:
+          - STATO:0000047
+        description: How many values there are (the non-empty cells of a range; "a row count").
+      MINIMUM:
+        meaning: STATO:0000150
+        description: The smallest value.
+      MAXIMUM:
+        meaning: STATO:0000151
+        description: The largest value.
+      DIFFERENCE:
+        meaning: STATO:0000613
+        description: The first value minus the second.
+      RATIO:
+        meaning: STATO:0000184
+        description: The first value divided by the second ("fold").
+      PRODUCT:
+        description: The values multiplied. No STATO term.
+      PERCENTAGE:
+        related_mappings:
+          - STATO:0000184
+        description: 100 times the first value divided by the second. No STATO term.
+  SourceDataStatusEnum:
+    description: >-
+      Whether the values a figure, panel or table shows were found in a file
+      a reader can get, as a provenance trace found it after searching the
+      paper's supplementary files, its data and code availability statements,
+      and the deposits and repositories it names. Where the files are and
+      what access they need are on the Files and Datasets themselves; this
+      says what the search found. NCIT's "Source Data Not Available"
+      (NCIT:C67329: not present, accessible or ready for use) is broader than
+      either value that means a reader cannot get the data, and no
+      vocabulary has the other states. Added in 0.3.0-a1.
+    permissible_values:
+      RELEASED:
+        description: >-
+          A released file holds the displayed values (a journal's source data,
+          a supplementary table, a released results file); `source_data`
+          names it.
+      NOT_OPEN:
+        broad_mappings:
+          - NCIT:C67329
+        description: >-
+          The values are in a deposit a reader must apply for, or are analysed
+          in place and never released. `source_data_searched` names the
+          deposit; its Dataset carries the access_level.
+      ON_REQUEST:
+        description: The paper says the data are available from the authors on request, and nothing is deposited.
+      NO_SOURCE_DATA:
+        broad_mappings:
+          - NCIT:C67329
+        description: >-
+          No source data: the search found no file, deposit or repository
+          holding the displayed values. `source_data_searched` says where it
+          looked.
+  PipelineOriginEnum:
+    description: >-
+      Who wrote a pipeline's definition file. A provenance trace may point at
+      the authors' own workflow, or write one from the paper's methods and
+      released code; the second is a reading of the paper, not the authors'
+      record of what they ran. Added in 0.3.0-a1.
+    permissible_values:
+      AUTHORS:
+        description: The paper's authors released the definition file (with the paper or in a repository it names).
+      RECONSTRUCTED:
+        description: >-
+          Written after publication from the paper's methods and the code it
+          released, by someone other than the authors. Not run unless an
+          Activity records a run.
 
   EmbeddingDtypeEnum:
     description: >-
@@ -392,9 +644,10 @@ slots:
       Typed settings a record applies to: what a Dataset represents or an
       Activity targets, where a Proposition is claimed to hold, or where an
       EvidenceItem's evidence was obtained. Kinds are defined in biology.yaml
-      (ancestry, trait, tissue, cell type, cell line, organism). At most one
-      context of each kind. Contexts are part of identity, including their order, so
-      list them sorted by context_type. Omit when none applies.
+      (ancestry, trait, tissue, cell type, cell line, organism, developmental
+      stage). At most one context of each kind. Contexts are part of identity,
+      including their order, so list them sorted by context_type. Omit when
+      none applies.
   has_embedding:
     is_a: relationship
     mixins: [unhashable]  # inverse of Embedding.embedding_of; a derived representation never changes what a node is
@@ -438,6 +691,75 @@ slots:
     slot_uri: rdf:predicate
     range: uriorcurie
     description: The predicate (relationship type) of an Edge.
+  value_locators:
+    is_a: relationship
+    mixins: [hashable]
+    slot_uri: dapper:value_locators
+    range: ValueLocator
+    inlined: false
+    multivalued: true
+    description: >-
+      Places in files where a record's value or text is found. Each class
+      says what the locators locate and whether they are part of its identity.
+  value_derivations:
+    is_a: relationship
+    mixins: [hashable]
+    slot_uri: dapper:value_derivations
+    range: ValueDerivation
+    inlined: false
+    multivalued: true
+    description: >-
+      Computations that give a record's number from values read in files.
+      Each class says whether they are part of its identity.
+  source_data:
+    is_a: relationship
+    mixins: [unhashable]  # added by a provenance trace; the display is the same display
+    range: File
+    inlined: false
+    multivalued: true
+    close_mappings:
+      - prov:wasDerivedFrom
+      - schema:isBasedOn
+    description: >-
+      Released files that hold the values a figure, panel or table shows (a
+      journal's source data, a supplementary table, a released results file).
+      Not part of the display's identity, so a trace can add it to a record
+      the encoding wrote.
+  source_data_sheet:
+    is_a: literal
+    mixins: [unhashable]
+    pattern: '\S'
+    description: >-
+      The worksheet of a source_data workbook that holds the display's values,
+      by its name, when the workbook has a sheet per display.
+  source_data_status:
+    is_a: literal
+    mixins: [unhashable]
+    range: SourceDataStatusEnum
+    description: >-
+      What a provenance trace's search for the display's data found:
+      RELEASED with `source_data`, or why there is none a reader can get
+      (NOT_OPEN, ON_REQUEST, NO_SOURCE_DATA). Absent when no trace looked.
+  source_data_searched:
+    is_a: literal
+    mixins: [unhashable]
+    pattern: '\S'
+    description: >-
+      Where the search for the display's data looked, when it found none a
+      reader can get ("Source Data files 1-19, Supplementary Tables 1-6,
+      GEO GSE123, github.com/x/y at 3f2a1c9: no file with Fig. 3 values").
+  port:
+    is_a: literal
+    mixins: [hashable]
+    pattern: '\S'
+    close_mappings:
+      - schema:exampleOfWork
+    description: >-
+      On an edge to or from an Activity that ran a Pipeline, the pipeline's
+      input or output the entity fills, by its id in the definition file (a
+      CWL input or output id, a Nextflow param). Workflow Run RO-Crate links
+      the file to the workflow's FormalParameter with schema:exampleOfWork.
+      Added in 0.3.0-a1.
   object:
     slot_uri: rdf:object
     range: uriorcurie
@@ -455,7 +777,8 @@ classes:
       ancestry group a dataset represents or the trait an analysis targets.
       Abstract: core says only that records can have contexts, and domain
       modules define the kinds (biology.yaml: AncestryContext, TraitContext,
-      TissueContext, CellTypeContext, CellLineContext, OrganismContext).
+      TissueContext, CellTypeContext, CellLineContext, OrganismContext,
+      DevelopmentalStageContext).
       A value object without its own identifier; it is part of the owning
       record's identity.
     attributes:
@@ -501,6 +824,26 @@ classes:
       deliberately NOT a Trusty URI `RA` code.
     annotations:
       dapper:id_profile: DAPPER-ID-1
+
+  NameIsLabel:
+    mixin: true
+    description: >-
+      Marks a record whose `name` is a reader's label and no part of what the
+      record is. Such a record states its content in another required field (a
+      Proposition's statement, a Question's text, a Paragraph's text, the
+      Proposition a Claim assesses), so two records that say the same thing
+      have the same `id` whatever either was called. Classes without this
+      mixin (Activity, Publication, Person, Organization, Dataset, File,
+      GeneSet and the rest) keep `name` in their identity, because there the
+      name is often the only thing that tells two records apart.
+    slots:
+      - name
+    slot_usage:
+      name:
+        mixins: [unhashable]
+        description: >-
+          Optional human-readable label. Excluded from the digest: renaming the
+          record, or leaving the name off, does not change its `id`.
 
   Edge:
     abstract: true
@@ -1133,17 +1476,97 @@ classes:
         description: The File playing the role; it must also be listed in the Dataset's has_file.
 
 
+  PageRegion:
+    close_mappings:
+      - oa:FragmentSelector
+    description: >-
+      One rectangle on one page of a paged document. Coordinates are in the
+      PDF's own default user space: points (1/72 inch), origin at the lower-left
+      corner the page defines, y upward, before any page rotation. Pages count
+      from 1. A span of text that wraps a line or a column is several regions.
+      W3C's PDF fragment selector (`page=10&viewrect=...`) holds one rectangle;
+      GROBID's `page,x,y,width,height` lists are the same idea with a top-left
+      origin. A value object with no identifier of its own.
+    attributes:
+      page:
+        range: integer
+        required: true
+        minimum_value: 1
+        description: Page number, counted from 1 in the order the file holds its pages.
+      x0:
+        range: float
+        required: true
+        description: Left edge, in points from the page's origin.
+      y0:
+        range: float
+        required: true
+        description: Lower edge, in points from the page's origin.
+      x1:
+        range: float
+        required: true
+        description: Right edge; greater than x0.
+      y1:
+        range: float
+        required: true
+        description: Upper edge; greater than y0.
+
+  LocatedSpan:
+    close_mappings:
+      - oa:TextPositionSelector
+    description: >-
+      Where one span of a ValueLocator's `value_text` sits on the page: the
+      span by Unicode code-point offsets, as a Paragraph's citations and
+      pointers give theirs, and the regions that cover it. A span that could not
+      be found says so with `not_located`. A value object with no identifier.
+    attributes:
+      start:
+        range: integer
+        required: true
+        minimum_value: 0
+        slot_uri: oa:start
+        description: Zero-based inclusive start offset in `value_text`.
+      end:
+        range: integer
+        required: true
+        minimum_value: 1
+        slot_uri: oa:end
+        description: Exclusive end offset.
+      regions:
+        range: PageRegion
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: The rectangles that cover the span, in reading order.
+      not_located:
+        range: boolean
+        description: True when the span was not found in the file; it then has no regions.
+
   ValueLocator:
     is_a: HashableNode
+    close_mappings:
+      - oa:SpecificResource
     description: >-
-      A verifiable pointer to one serialized value inside a referenced File:
-      the exact byte span where the value appears, the value as read, and a
-      structured selector. Evidence can then ground directly in the result file
-      that provenance ends at: a verifier re-reads
-      file[byte_start : byte_start + byte_length] and compares it with
-      value_text, and the File's sha256 establishes which bytes those are. The
-      selector is for people and format-aware tools; the byte span is the
-      contract. Added in 0.3.0-a1.
+      A verifiable pointer to one value inside a referenced File: the value as
+      read, and where it is. There are three ways to say where, and a locator
+      uses exactly one. In a file whose bytes are its text (a result table, a
+      CSV or TSV file, a JSON line, a log), the place is a byte span: a
+      verifier re-reads file[byte_start : byte_start + byte_length] and
+      compares it with value_text, and the File's sha256 establishes which
+      bytes those are. The span can be a number inside a cell or a line
+      ("1.59" in "1.59 (1.53-1.65)"), and `selector` names the cell or line
+      in the standard fragment syntax. In a spreadsheet workbook (.xlsx),
+      whose bytes are zipped, the place is a cell: `sheet` and `cell`, and
+      `text_start` and `text_end` when the value is part of the cell's text.
+      In a paged document such as a PDF, whose bytes are compressed and cannot
+      be read as text, the place is one or more page regions: a verifier
+      extracts the words inside the regions and compares them with
+      value_text. The value, the File and a byte span or cell are the
+      locator's identity; the regions are not, because they are what an
+      extractor measured and can be measured again. This is W3C Web
+      Annotation's specific resource: a source with a text quote selector
+      (`value_text`) and a data position selector (the byte span), a fragment
+      selector (the regions, or `selector`), or a cell refined by a text
+      position selector. Added in 0.3.0-a1; cells in 0.3.0-a1 as well.
     attributes:
       file:
         slot_uri: dapper:file
@@ -1152,19 +1575,23 @@ classes:
         range: File
         inlined: false
         required: true
-        description: The File whose bytes the span addresses.
+        close_mappings:
+          - oa:hasSource
+        description: The File the value is in.
       byte_start:
         is_a: literal
         mixins: [hashable]
         range: integer
-        required: true
         minimum_value: 0
-        description: 0-based offset of the first byte of the serialized value.
+        close_mappings:
+          - oa:start
+        description: >-
+          0-based offset of the first byte of the serialized value. Given
+          together with byte_length, for a file whose bytes are its text.
       byte_length:
         is_a: literal
         mixins: [hashable]
         range: integer
-        required: true
         minimum_value: 1
         description: Number of bytes in the serialized value.
       value_text:
@@ -1172,21 +1599,200 @@ classes:
         mixins: [hashable]
         required: true
         pattern: '\S'
+        close_mappings:
+          - oa:exact
         description: >-
-          The span's bytes decoded as UTF-8, exactly as serialized in the file
-          (e.g. '10.5', not '10.50'). Verification is byte equality, not
-          numeric equality.
+          The value as read. For a byte span, the span's bytes decoded as
+          UTF-8, exactly as serialized in the file (e.g. '10.5', not '10.50'):
+          verification is byte equality, not numeric equality. For a cell, the
+          value the workbook stores, as text: a string as stored; a number in
+          its shortest decimal form that reads back as the same number
+          ('0.888', '42'), not as the sheet displays it ('88.8%'); for a
+          formula, its stored result. With text_start and text_end, only that
+          part of the cell's text. For page regions, the text as it reads;
+          verification ignores line breaks and hyphenation, which a page
+          introduces.
+      regions:
+        mixins: [unhashable]
+        range: PageRegion
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: >-
+          Where the value sits in a paged document, as rectangles in reading
+          order. Not part of the locator's identity: another extractor, or
+          another version of one, gives slightly different rectangles for the
+          same words.
+      spans:
+        mixins: [unhashable]
+        range: LocatedSpan
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: >-
+          Where parts of the value sit: one entry per span of `value_text`
+          that something points at (a Paragraph's citations and pointers), so
+          a Claim, a framing or a step can be shown at its own words. Not part
+          of the locator's identity.
+      not_located:
+        is_a: literal
+        mixins: [unhashable]
+        range: boolean
+        description: >-
+          True when the value could not be found in a paged document. The
+          locator then has no regions and proves nothing but the claim that
+          the value is in the File.
+      sheet:
+        is_a: literal
+        mixins: [hashable]
+        pattern: '\S'
+        description: >-
+          The worksheet a cell is on, by its name in the workbook. Given with
+          `cell`.
+      cell:
+        is_a: literal
+        mixins: [hashable]
+        pattern: '^[A-Z]{1,3}[1-9][0-9]*$'
+        description: >-
+          The cell of a spreadsheet workbook the value is in, in A1 notation:
+          column letters, then the row counted from 1 ('C12'), as spreadsheet
+          formulas write a cell reference. No IETF or W3C fragment syntax
+          addresses a cell of a zipped workbook; RFC 7111, the one for cells,
+          covers text/csv only, and a CSV file is located by a byte span. Given with `sheet`, and with
+          neither a byte span nor regions.
+      text_start:
+        is_a: literal
+        mixins: [hashable]
+        range: integer
+        minimum_value: 0
+        close_mappings:
+          - oa:start
+        description: >-
+          When the value is part of a cell's text ('1.59' in '1.59
+          (1.53-1.65)'), the zero-based start of value_text in that text, in
+          Unicode code points, as a Paragraph's spans count. Web Annotation
+          refines the cell by a text position selector (oa:refinedBy). Given
+          with text_end.
+      text_end:
+        is_a: literal
+        mixins: [hashable]
+        range: integer
+        minimum_value: 1
+        close_mappings:
+          - oa:end
+        description: Exclusive end of value_text in the cell's text. Given with text_start.
       selector:
         is_a: literal
         mixins: [hashable]
         description: >-
-          Structured, human-readable address of the value within the file's
-          format, e.g. 'line=1; gene=CXCR2; key=combined' for NDJSON or a
-          row/column pair for TSV. Advisory; the byte span is authoritative.
+          Human-readable address of the value within the file's format, in
+          the fragment syntax Web Annotation's fragment selector names for the
+          media type when there is one: RFC 7111 for text/csv ('cell=12,3',
+          row and column counted from 1, the header line being row 1; used
+          for a tab-separated file by analogy, which RFC 7111 does not cover)
+          and RFC 5147 for text/plain ('line=119,120' is line 120: positions count the
+          boundaries between lines from 0). Otherwise a structured address,
+          e.g. 'line=1; gene=CXCR2; key=combined' for NDJSON. Advisory; the
+          byte span is authoritative.
       media_type:
         is_a: literal
         mixins: [hashable]
-        description: IANA media type the selector assumes, e.g. application/x-ndjson.
+        description: IANA media type the selector assumes, e.g. text/csv, text/plain, application/x-ndjson.
+
+  CellRange:
+    description: >-
+      A rectangular block of cells in a table file, for a number computed over
+      many cells (a mean over a column, a row count) where one locator per
+      cell would be thousands. A value object, part of the derivation that
+      uses it. In A1 notation for a workbook ('B2:B31' on sheet 'Fig. 2c')
+      and for a CSV or TSV file (the header line is row 1), as spreadsheet
+      formulas write a range; `selector` repeats a CSV range in RFC 7111
+      syntax ('cell=2,2-31,2'). A verifier reads every non-empty cell of the
+      block. Added in 0.3.0-a1.
+    attributes:
+      file:
+        is_a: relationship
+        range: File
+        inlined: false
+        required: true
+        description: The file the cells are in.
+      sheet:
+        pattern: '\S'
+        description: The worksheet, for a workbook.
+      cell_range:
+        required: true
+        pattern: '^[A-Z]{1,3}[1-9][0-9]*:[A-Z]{1,3}[1-9][0-9]*$'
+        description: The block, top-left and bottom-right cells in A1 notation ('B2:B31').
+      selector:
+        description: The block in RFC 7111 syntax, for text/csv ('cell=2,2-31,2'). Advisory.
+      media_type:
+        description: >-
+          IANA media type of a text table, which says how its cells are
+          delimited: text/csv (commas) or text/tab-separated-values (tabs),
+          whatever the file's name ends in. Not given for a workbook.
+      value_count:
+        range: integer
+        minimum_value: 0
+        description: How many non-empty cells the block held when the derivation was written; a verifier checks it.
+
+  ValueDerivation:
+    is_a: HashableNode
+    close_mappings:
+      - prov:Derivation
+    related_mappings:
+      - OBI:0200000
+    description: >-
+      A number computed from values read in files: an operation over located
+      values (`operands`, ValueLocators, in order) or blocks of cells
+      (`ranges`). A paper's "1,203 of 1,350 cells (89.1%)" or "a mean of
+      88.8% across four donors" is often in no single cell; the cells it is
+      computed from are, and a verifier recomputes it from them and compares
+      the result with the reported number. This is PROV's qualified
+      derivation (prov:Derivation) of the number from those values, and an
+      OBI data transformation (OBI:0200000) of the simplest kind; neither
+      says which arithmetic was done, so the operation is a STATO statistic
+      where STATO has one (DerivationOperationEnum). A computation a verifier
+      cannot redo from the values alone (a fitted model, a test) is an
+      Activity. Identity is the operation and its operands. Added in 0.3.0-a1.
+    attributes:
+      operation:
+        is_a: literal
+        mixins: [hashable]
+        range: DerivationOperationEnum
+        required: true
+        description: What is computed. For DIFFERENCE, RATIO and PERCENTAGE the order of the operands matters.
+      operands:
+        is_a: relationship
+        mixins: [hashable]
+        range: HashableNode
+        any_of:
+          - range: ValueLocator
+          - range: ValueDerivation
+        inlined: false
+        multivalued: true
+        description: >-
+          The values the number is computed from, in order: located values
+          (ValueLocators), or numbers computed in turn (ValueDerivations: a
+          percentage of a sum names the sum's derivation). A derivation does
+          not name itself, directly or through another.
+      ranges:
+        mixins: [hashable]
+        range: CellRange
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: Blocks of cells whose non-empty values are operands, after `operands`.
+      result:
+        is_a: literal
+        mixins: [unhashable]
+        range: float
+        description: >-
+          The number the operation gives, as computed when the derivation was
+          written. Not part of the identity: it follows from the operands, and a
+          verifier computes it again.
+    any_of:
+      - slot_conditions: {operands: {required: true}}
+      - slot_conditions: {ranges: {required: true}}
 
 
   # ======================================================================
@@ -1760,6 +2366,48 @@ classes:
         aliases:
           - generatedAtTime
         description: When the activity ran.
+      technique:
+        is_a: relationship
+        mixins: [hashable]
+        range: uriorcurie
+        slot_uri: schema:additionalType
+        close_mappings:
+          - biolink:study_method_types
+        description: >-
+          The kind of process this activity is, as an ontology term: an OBI
+          assay, material processing or data transformation, a STATO test, an
+          EDAM operation (OBI:0000661 for an ELISA). The term's place in
+          its ontology says what broad kind of work it is (under OBI:0000070
+          assay, COB:0000110 material processing, OBI:0200000 data
+          transformation, OBI:0001928 selection, ...), so DAPPER keeps no
+          enumeration of activity kinds. Unlike `activity_type`, a free label.
+      pipeline:
+        is_a: relationship
+        mixins: [hashable]
+        range: Pipeline
+        inlined: false
+        slot_uri: schema:instrument
+        close_mappings:
+          - prov:hadPlan
+        description: >-
+          The Pipeline this activity ran. Its inputs and outputs are the
+          activity's Used and WasGeneratedBy edges, each naming the pipeline's
+          `port`; the intermediate files are the pipeline's business and are
+          not recorded. Added in 0.3.0-a1.
+      steps:
+        mixins: [hashable]
+        range: ActivityStep
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        slot_uri: schema:step
+        close_mappings:
+          - pplan:isStepOfPlan
+        description: >-
+          What was done, step by step, in the order done. The position in the
+          list is the order (schema:position; BioCompute `step_number`;
+          `pplan:isPreceededBy` between neighbours). Part of the activity's
+          identity, including the order.
       has_lineage_step:
         is_a: relationship
         mixins: [hashable]
@@ -1780,6 +2428,223 @@ classes:
           machine replay path, this is the agentic one. Multivalued because the
           same analysis may be reproducible in more than one workspace.
 
+
+  QuantityValue:
+    class_uri: biolink:QuantityValue
+    close_mappings:
+      - schema:QuantitativeValue
+    description: >-
+      A number with its unit, as Biolink's quantity value. A value object with
+      no identifier of its own. The unit is a Units Ontology term; when UO has
+      none, `unit_label` holds the unit as written and the value does not count
+      as fully typed.
+    attributes:
+      has_numeric_value:
+        range: float
+        slot_uri: biolink:has_numeric_value
+        close_mappings:
+          - schema:value
+        description: The number. Omitted when only bounds are given.
+      has_minimum_numeric_value:
+        range: float
+        exact_mappings:
+          - schema:minValue
+        description: >-
+          The lower bound of a value given as two bounds ("between 18 and 65
+          years" is 18 and 65), as the source gives it. Added in 0.3.0-a1.
+      has_maximum_numeric_value:
+        range: float
+        exact_mappings:
+          - schema:maxValue
+        description: The upper bound of a value given as two bounds, as the source gives it. Added in 0.3.0-a1.
+      has_unit:
+        range: uriorcurie
+        slot_uri: biolink:has_unit
+        exact_mappings:
+          - IAO:0000039
+        description: The unit, as a Units Ontology term (UO:0000064 micromolar, UO:0000033 day).
+      unit_label:
+        description: >-
+          The unit as the source writes it, only when the Units Ontology has no
+          term for it ("cells per well").
+      value_qualifier:
+        range: ValueQualifierEnum
+        close_mappings:
+          - biolink:has_binary_relation
+        description: >-
+          A bound or approximation ("at least", "around"). Biolink's binary
+          relation has three of the five values (less than, equal to, greater
+          than).
+    any_of:
+      - slot_conditions: {has_numeric_value: {required: true}}
+      - slot_conditions: {has_minimum_numeric_value: {required: true}}
+      - slot_conditions: {has_maximum_numeric_value: {required: true}}
+
+  ProcessAttribute:
+    exact_mappings:
+      - biolink:Attribute
+      - SIO:000614
+    close_mappings:
+      - schema:PropertyValue
+    description: >-
+      One setting of a step: when, how long, at what temperature, with which
+      threshold, adjusted for which variable. The shape is Biolink's attribute:
+      a type, and a quantitative or a qualitative value. The type is an
+      ontology term (`has_attribute_type`) or, only where none exists, one of
+      DAPPER's `setting` values; exactly one of the two is given. A value
+      object with no identifier of its own.
+    attributes:
+      has_attribute_type:
+        is_a: relationship
+        range: uriorcurie
+        slot_uri: biolink:has_attribute_type
+        close_mappings:
+          - schema:propertyID
+        description: >-
+          What the setting is, as an ontology term: EFO:0000724 timepoint (a
+          sampling or observation time only), EUPATH:0023051 time treatment
+          started (when something was added, "added 2 h after stimulation"),
+          PATO:0001309 duration, PATO:0000033 concentration of, PATO:0000146
+          temperature, OBI:0000984 dose, IAO:0000129 version number.
+      setting:
+        range: AnalysisSettingEnum
+        description: What the setting is, when no ontology term was found for it.
+      has_quantitative_value:
+        range: QuantityValue
+        inlined: true
+        slot_uri: biolink:has_quantitative_value
+        description: The value, when it is a number.
+      has_qualitative_value:
+        is_a: relationship
+        range: uriorcurie
+        slot_uri: biolink:has_qualitative_value
+        description: >-
+          The value, when it is a thing: an ontology term (the kind of
+          replicate, the normalization used) or a DAPPER record (the
+          CausalVariable a model was adjusted for).
+      value_label:
+        description: >-
+          The value as the source writes it, only when it is neither a number
+          nor something with an identifier. A setting whose value is only a
+          label does not count as typed.
+
+  StepParticipant:
+    close_mappings:
+      - prov:Usage
+      - schema:HowToSupply
+      - schema:HowToTool
+    description: >-
+      One thing that took part in a step, how it took part, in what role and
+      in what amount. The shape is PROV's qualified usage (an entity and the
+      role it had), with the relation taken from OBI and the Relation
+      Ontology. A value object with no identifier of its own.
+    attributes:
+      participation:
+        range: ParticipationEnum
+        required: true
+        description: Whether the step took the thing in, produced it, or involved it otherwise.
+      entity:
+        is_a: relationship
+        range: uriorcurie
+        slot_uri: prov:entity
+        description: >-
+          What took part: an ontology term (a ChEBI chemical, a Cell Ontology
+          cell type, an OBI device) or a DAPPER record (a Dataset, a File, a
+          Publication for a published tool).
+      entity_label:
+        description: >-
+          What took part, as the source names it, only when it has no
+          identifier (a commercial kit, an in-house construct). A participant
+          known only by a label does not count as typed.
+      role:
+        is_a: relationship
+        range: uriorcurie
+        slot_uri: prov:hadRole
+        description: >-
+          The role the thing had, as an ontology term. OBI has OBI:0000214
+          negative reference substance role (a negative or vehicle control),
+          OBI:0000064 positive reference substance role, OBI:0000086 reagent
+          role, OBI:0000847 test substance role (the substance used as the
+          independent variable: the nearest term for a perturbing agent, and
+          only for substances) and OBI:0000067 evaluant role (what an assay
+          produces data about; there is no general term for the thing a
+          processing step acts on, so leave the role out there). EFO:0002091
+          and EFO:0002090 mark biological and technical replicates.
+      has_quantitative_value:
+        range: QuantityValue
+        inlined: true
+        slot_uri: biolink:has_quantitative_value
+        close_mappings:
+          - schema:requiredQuantity
+        description: How much of the thing, such as a concentration, a dose or a count.
+      supplier:
+        close_mappings:
+          - schema:manufacturer
+        description: >-
+          Who supplied the thing, as the source names them ("Sigma-Aldrich",
+          "Addgene"). A reagent with a Research Resource Identifier is better
+          identified by it in `entity`.
+      catalog_number:
+        exact_mappings:
+          - NCIT:C99286
+        close_mappings:
+          - schema:productID
+        description: The supplier's catalogue number for the thing, as printed ("cat. no. 130-050-201").
+
+  ActivityStep:
+    close_mappings:
+      - pplan:Step
+      - schema:HowToStep
+    description: >-
+      One step of an Activity: the technique, what took part, and the settings
+      applied. Every field is an ontology term, a reference to a record, an
+      enumerated value or a number with a unit; the prose is the paragraph the
+      step was read from, which points back at the step (a TextPointer of kind
+      STEP). Why not an existing class: a LineageStep states its step as free
+      text; a BioComputeObject points at an IEEE 2791 document outside DAPPER
+      and covers software pipelines only (its `pipeline_steps` items are the
+      precedent for this shape); a `prov:used` edge names a record, so it
+      cannot say that a chemical took part or how much of it. A value object
+      with no identifier of its own; it is part of its Activity's identity.
+    attributes:
+      technique:
+        is_a: relationship
+        range: uriorcurie
+        slot_uri: schema:additionalType
+        description: >-
+          What was done, as an ontology term (OBI:0001152 transfection,
+          OBI:0000661 enzyme-linked immunosorbent assay, STATO:0000092
+          Wilcoxon signed rank test).
+      technique_label:
+        description: >-
+          What was done, as the source names it, only when no ontology term
+          fits. A step known only by a label does not count as typed.
+      participants:
+        range: StepParticipant
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: What took part in the step.
+      attributes:
+        range: ProcessAttribute
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        slot_uri: biolink:has_attribute
+        exact_mappings:
+          - SIO:000008
+        description: The settings of the step.
+      has_part:
+        is_a: relationship
+        range: Activity
+        inlined: false
+        slot_uri: BFO:0000051
+        exact_mappings:
+          - biolink:has_part
+        description: >-
+          Another Activity that this step consists of running ("cells were
+          generated as described previously", "sequenced as described"). This
+          is how one procedure builds on another without repeating it.
 
   LineageStep:
     is_a: HashableNode
@@ -1978,6 +2843,13 @@ classes:
       are roles established by Used and WasGeneratedBy edges, not separate
       file types. No C2M2 registration or DRS service is required. C2M2File
       specializes this class with C2M2 identifiers and portal metadata.
+      A figure or table of a paper is a File; the source-data slots say where
+      the values it shows are, or that a search found none a reader can get.
+    slots:
+      - source_data
+      - source_data_sheet
+      - source_data_status
+      - source_data_searched
     attributes:
       description:
         is_a: literal
@@ -2043,6 +2915,164 @@ classes:
           identity. A DRS checksum must agree with the file checksum when both
           describe the same bytes using the same algorithm and encoding.
 
+  Panel:
+    is_a: HashableNode
+    class_uri: dapper:Panel
+    close_mappings:
+      - prov:Entity
+    related_mappings:
+      - IAO:0000308
+      - DoCO:Figure
+    description: >-
+      One part of a figure, by the label the figure prints for it ("b" of
+      Fig. 2), so a Claim can be derived from a panel and a panel generated by
+      the Activity that made it. A paper's figure is one File; its panels are
+      Panels that are part of it. Why not an existing class: IAO has figure
+      (IAO:0000308) and DoCO has figure and figure label, but neither has a
+      part of a figure, and a panel is not a File: it has no bytes of its
+      own. Provenance edges
+      (prov:wasGeneratedBy, prov:wasDerivedFrom) take a Panel as their
+      subject as they take a File. Identity is the figure and the label.
+      Added in 0.3.0-a1.
+    slots:
+      - value_locators
+      - source_data
+      - source_data_sheet
+      - source_data_status
+      - source_data_searched
+    slot_usage:
+      value_locators:
+        mixins: [unhashable]
+        description: >-
+          Cells or lines of the source data that hold the panel's values, each
+          read by a ValueLocator. Not part of the panel's identity.
+    attributes:
+      part_of:
+        is_a: relationship
+        mixins: [hashable]
+        range: File
+        inlined: false
+        required: true
+        slot_uri: dcterms:isPartOf
+        exact_mappings:
+          - schema:isPartOf
+        close_mappings:
+          - BFO:0000050
+        description: The figure (a File) the panel is part of.
+      panel_label:
+        is_a: literal
+        mixins: [hashable]
+        required: true
+        pattern: '\S'
+        close_mappings:
+          - DoCO:FigureLabel
+        description: >-
+          The panel's label as the figure prints it, without the figure's own
+          number: "b", "c (left)", "ii".
+      description:
+        is_a: literal
+        mixins: [hashable]
+        slot_uri: dcterms:description
+        description: What the panel shows, briefly, in the legend's terms.
+      regions:
+        mixins: [unhashable]
+        range: PageRegion
+        multivalued: true
+        inlined: true
+        inlined_as_list: true
+        description: Where the panel is drawn on a page of the paper's PDF, if measured.
+
+
+
+  Pipeline:
+    is_a: HashableNode
+    class_uri: bioschemas:ComputationalWorkflow
+    close_mappings:
+      - schema:SoftwareSourceCode
+      - prov:Plan
+    description: >-
+      A workflow defined in a file that a workflow engine runs: a Common
+      Workflow Language (CWL) file, a Nextflow or Snakemake pipeline, a Galaxy
+      workflow. Only a workflow language: a master script or build file (a
+      shell or Stata script that runs others, a Makefile, an R targets plan)
+      is not a Pipeline; what it runs is recorded as Activities. Its definition file says which steps run, on what, and what
+      the intermediate files are, so DAPPER records only the ends: an
+      Activity that ran the pipeline (`pipeline`) uses its input Files and
+      Datasets and generates its outputs (a results file, a figure, a Panel),
+      each edge naming the workflow's input or output (`port`). This follows
+      Bioschemas ComputationalWorkflow and the Workflow Run RO-Crate profile,
+      where a run is an action whose instrument is the workflow, its object
+      the inputs and its result the outputs, and a file names the workflow
+      parameter it fills (schema:exampleOfWork). BioComputeObject is the
+      IEEE 2791 description of an analysis; a Pipeline is the runnable
+      definition, and can sit beside one. Identity is the definition file
+      (its checksum), the language and who wrote it. Added in 0.3.0-a1.
+    attributes:
+      name:
+        is_a: literal
+        mixins: [hashable]
+        slot_uri: schema:name
+        description: The pipeline's name.
+      description:
+        is_a: literal
+        mixins: [hashable]
+        slot_uri: dcterms:description
+        description: What the pipeline computes, from what.
+      definition:
+        is_a: relationship
+        mixins: [hashable]
+        range: File
+        inlined: false
+        required: true
+        close_mappings:
+          - schema:mainEntity
+        description: >-
+          The workflow's definition file (the .cwl file, main.nf, Snakefile,
+          .ga or gxformat2 file). Its sha256 pins the version.
+      workflow_language:
+        is_a: relationship
+        mixins: [hashable]
+        range: uriorcurie
+        required: true
+        slot_uri: schema:programmingLanguage
+        description: >-
+          The workflow language, as an EDAM workflow format (EDAM:format_2032):
+          EDAM:format_3857 CWL, EDAM:format_4048 Nextflow, EDAM:format_4049
+          Snakemake, EDAM:format_3985 gxformat2. WorkflowHub's Workflow RO-Crate
+          names the same languages
+          (https://w3id.org/workflowhub/workflow-ro-crate#cwl, #nextflow,
+          #snakemake, #galaxy).
+      language_version:
+        is_a: literal
+        mixins: [hashable]
+        description: The version of the language the file is written in ("v1.2" for CWL).
+      repo_url:
+        is_a: literal
+        mixins: [hashable]
+        range: uriorcurie
+        close_mappings:
+          - schema:codeRepository
+        description: The repository the definition file is in, if any.
+      code_version:
+        is_a: literal
+        mixins: [hashable]
+        close_mappings:
+          - schema:version
+        description: The commit or release of repo_url the definition was read at.
+      origin:
+        is_a: literal
+        mixins: [hashable]
+        range: PipelineOriginEnum
+        required: true
+        description: >-
+          Who wrote the definition file: the paper's authors, or a
+          reconstruction from the paper written afterwards.
+      validated_with:
+        is_a: literal
+        mixins: [unhashable]
+        description: >-
+          The static check the definition passed, as run ("cwltool 3.1
+          --validate"). Validation reads the file; it does not run it.
 
   DataUseTerm:
     is_a: HashableNode
@@ -2251,7 +3281,8 @@ classes:
 
   WasDerivedFrom:
     is_a: Edge
-    description: Entity (Dataset/Set/File) → source entity (Dataset/Set/File/DrsObject).
+    description: >-
+      Entity (Dataset/Set/File/Panel) → source entity (Dataset/Set/File/DrsObject).
     slot_usage:
       predicate:
         ifabsent: string(prov:wasDerivedFrom)
@@ -2259,14 +3290,19 @@ classes:
   WasGeneratedBy:
     is_a: Edge
     description: >-
-      Dataset/Set/File → the Activity that produced it. File includes
-      C2M2File; generic intermediate files use the same provenance edge.
+      Dataset/Set/File/Panel → the Activity that produced it. File includes
+      C2M2File; generic intermediate files use the same provenance edge, and a
+      figure's panel (a Panel) the same edge as the figure.
     slot_usage:
       predicate:
         ifabsent: string(prov:wasGeneratedBy)
+    slots:
+      - port
 
   Used:
     is_a: Edge
+    slots:
+      - port
     aliases:
       - data input
       - metadata input
@@ -2340,7 +3376,14 @@ classes:
 
   HasFile:
     is_a: Edge
-    description: Dataset -> File (including C2M2File) carrying a distribution of its data.
+    close_mappings:
+      - schema:encoding
+    description: >-
+      Dataset -> File (including C2M2File) carrying a distribution of its
+      data, or Publication -> File: a file that is a copy of the publication
+      (its PDF), which schema.org calls an encoding of the work. The File's
+      location, sha256 and media type, and the Activity that fetched it, say
+      how to get the same bytes again.
     slot_usage:
       predicate:
         ifabsent: string(dapper:hasFile)

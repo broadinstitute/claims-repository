@@ -8,7 +8,7 @@ description: >-
   be emitted as, or minted from, a signed nanopublication. `AssertedIn`
   records that a Claim was published in one.
 license: https://opensource.org/license/mit
-version: 0.3.0-a1
+version: 0.3.1
 
 default_prefix: dapper
 default_range: string
