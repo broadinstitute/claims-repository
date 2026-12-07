@@ -209,8 +209,6 @@ def _overview(con) -> dict:
     }
     timeline = [{"date": (since + timedelta(days=i)).isoformat(),
                  "minted": per_day.get((since + timedelta(days=i)).isoformat(), 0)} for i in range(30)]
-    release = con.execute("SELECT * FROM kpn_trait_release WHERE release_key = 'current'").fetchone()
-    trait_count = con.execute("SELECT COUNT(*) AS n FROM kpn_traits").fetchone()["n"]
     # Collection membership (docs/prefixes.md): objects several collections hold (allowed, tracked), and objects
     # deposited before every deposit named a collection that no collection holds yet.
     several = con.execute(f"SELECT COUNT(*) AS n FROM ({pfx.several_collections_sql()}) s").fetchone()["n"]
@@ -231,12 +229,6 @@ def _overview(con) -> dict:
         "objectsInSeveralCollections": int(several),
         "objectsUncollected": int(uncollected_objects),
         "mintTimeline": timeline,
-        "traitRegistry": None if release is None else {
-            "version": release["version"], "commit": release["commit_sha"],
-            "published": not (release["source_url"] or "").startswith("unpublished:"),
-            "traits": int(release["trait_count"]), "mappings": int(release["mapping_count"]),
-            "loadedAt": _ts(release["loaded_at"]), "rows": int(trait_count),
-        },
         "api": {"startedAt": tele["startedAt"], "uptimeSeconds": tele["uptimeSeconds"],
                 "requests": sum(r["count"] for r in tele["routes"]),
                 "errors5xx": sum(r["errors5xx"] for r in tele["routes"]),

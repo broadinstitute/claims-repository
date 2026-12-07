@@ -43,7 +43,6 @@ export type CollectionSummary = {
   claims: { minted: number }; updatedAt: string | null;
 };
 
-export type TraitRegistry = { version: string; commit: string | null; published: boolean; traits: number; mappings: number; loadedAt: string | null; rows: number };
 
 export type Overview = {
   asOf: string;
@@ -52,7 +51,6 @@ export type Overview = {
   collections: CollectionSummary[];
   objectsByClass: { className: string; count: number }[];
   mintTimeline: { date: string; minted: number }[];
-  traitRegistry: TraitRegistry | null;
   api: { startedAt: string; uptimeSeconds: number; requests: number; errors5xx: number; graphql: { requests: number; ok: number; failed: number; minted: number; reasserted: number } };
   registration: { enabled: boolean; roots: string[] };
 };
