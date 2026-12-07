@@ -250,7 +250,13 @@ def manifest_prefixes(con) -> list[tuple[str, dict]]:
     """(collection, prefixes) as each collection's published releases declare them in their manifests, oldest
     release first: what a database migrated before collection_prefixes existed has to backfill."""
     out = []
-    for r in con.execute("SELECT collection_key, manifest FROM collection_releases ORDER BY published_at, version"):
+    # Sort the keys only, then read each manifest on its own: sorting rows that carry whole manifests runs MySQL out
+    # of sort memory (error 1038 on the shared Aurora cluster).
+    order = [r["release_id"] for r in con.execute(
+        "SELECT release_id FROM collection_releases ORDER BY published_at, version")]
+    for release_id in order:
+        r = con.execute("SELECT collection_key, manifest FROM collection_releases WHERE release_id = ?",
+                        (release_id,)).fetchone()
         record = r["manifest"] if isinstance(r["manifest"], dict) else json.loads(r["manifest"])
         found = (record.get("manifest") or {}).get("prefixes") if isinstance(record, dict) else None
         if found:
