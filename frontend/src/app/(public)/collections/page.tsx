@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { LayoutGrid, Search, Table2 } from "lucide-react";
+import { LayoutGrid, Search, Table2, X } from "lucide-react";
 import { PageHeading } from "@/components/admin/shared";
 import { CollectionCards, CollectionTable, isObjectsKind, orgLabel } from "@/components/public/collections";
 import { attempt, Problem } from "@/components/public/problem";
@@ -55,9 +55,8 @@ export default async function CollectionsPage({ searchParams }: Props) {
   const sort = wanted && sorts.includes(wanted) ? wanted : null;
   const all = sortCollections(listed, sort, ranking);
 
-  const orgs = new Map<string, string>();
-  for (const c of all) if (c.organization?.key) orgs.set(c.organization.key, orgLabel(c) ?? c.organization.key);
-  const legacy = all.some(c => !c.organization);
+  const named = all.find(c => c.organization?.key === org);
+  const orgName = org === NO_ORG ? "None" : (named && orgLabel(named)) || org;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = all.filter(c => matches(c, words)
     && (!kind || (kind === "objects") === isObjectsKind(c.kind))
@@ -96,12 +95,14 @@ export default async function CollectionsPage({ searchParams }: Props) {
           <Chip href={href({ kind: "results" })} active={kind === "results"}>Results</Chip>
           <Chip href={href({ kind: "objects" })} active={kind === "objects"}>Objects</Chip>
         </div>
-        {(orgs.size > 0 || org) && (
+        {org && (
+          // No list of organizations here (there can be many; the search box matches organization names). A link
+          // from a collection's organization lands here with ?org=, shown as one filter that can be cleared.
           <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Organization">
             <span className="mr-1 text-xs text-muted-foreground">Organization</span>
-            <Chip href={href({ org: "" })} active={!org}>All</Chip>
-            {[...orgs].sort((a, b) => a[1].localeCompare(b[1])).map(([key, name]) => <Chip key={key} href={href({ org: key })} active={org === key}>{name}</Chip>)}
-            {legacy && <Chip href={href({ org: NO_ORG })} active={org === NO_ORG}>None</Chip>}
+            <Chip href={href({ org: "" })} active label={`Clear the organization filter (${orgName})`}>
+              {orgName}<X className="size-3" aria-hidden />
+            </Chip>
           </div>
         )}
         {sorts.length > 0 && (
