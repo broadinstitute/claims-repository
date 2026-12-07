@@ -1,0 +1,63 @@
+name: Deploy the OpenDORE site
+
+# The site in frontend/ deploys to Vercel (project claims-repository, personal scope) on every push:
+#   main    -> Production  https://opendore.vercel.app        (claims-repository.vercel.app redirects there)
+#   staging -> staging     https://opendore-staging.vercel.app (Vercel custom environment "staging")
+# Vercel's GitHub app is not installed on the broadinstitute org, so this workflow deploys with the Vercel CLI
+# instead. Both environments read the same Vercel environment variables; today both point at the QA API.
+#
+# Secret: VERCEL_TOKEN, a Vercel access token scoped to "Chase Yakaboski's projects".
+
+on:
+  push:
+    branches: [main, staging]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/frontend-deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: frontend-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  VERCEL_ORG_ID: team_9lGG9RszAuyJ892vy3DXmInE
+  VERCEL_PROJECT_ID: prj_X7FFD1JqcvEAUBPcWGYmpCPZhr5X
+  VERCEL_CLI: vercel@65.14.0
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ github.ref_name == 'main' && 'production' || 'staging' }}
+      url: ${{ github.ref_name == 'main' && 'https://opendore.vercel.app' || 'https://opendore-staging.vercel.app' }}
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Check the token is set
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Set the VERCEL_TOKEN repository secret (see the comment at the top of this workflow)."
+            exit 1
+          fi
+
+      # Vercel builds the site from the uploaded frontend/ directory, with the environment's variables.
+      - name: Deploy
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: |
+          if [ "$GITHUB_REF_NAME" = main ]; then target=production; else target=staging; fi
+          url=$(npx --yes "$VERCEL_CLI" deploy --environment="$target" --yes --token="$VERCEL_TOKEN")
+          echo "Deployed $GITHUB_SHA to $target: $url" | tee -a "$GITHUB_STEP_SUMMARY"
