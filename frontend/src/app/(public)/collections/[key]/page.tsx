@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 import { BookOpen, Terminal } from "lucide-react";
 import { KeyValues, Mono, Panel, Status } from "@/components/admin/shared";
 import { isObjectCollection, ResultsSections, shownRelease, Table } from "@/components/public/collection-sections";
@@ -22,17 +22,14 @@ export default async function CollectionOverview({ params, searchParams }: Props
   const key = decodeURIComponent((await params).key);
   const release = one((await searchParams).release).slice(0, 100) || undefined;
   const base = `/collections/${seg(key)}`;
-  const [detail, docs, queries] = await Promise.all([
-    loadCollection(key, release),
-    loadDocsIndex(key),
-    attempt(() => getOrNull<{ queries: CatalogQuery[] }>(`collections/${seg(key)}/queries`, { release })),
-  ]);
+  // The query catalog can be slow on a large object collection, so it streams in on its own (QueryNames) and never
+  // holds up the page.
+  const [detail, docs] = await Promise.all([loadCollection(key, release), loadDocsIndex(key)]);
   if (!detail.ok) return <Problem>{detail.error}</Problem>;
   if (!detail.value) return <Problem>This release of the collection was not found.</Problem>;
   const c = detail.value;
   const isObjects = isObjectCollection(c);
   const { version, current } = shownRelease(c);
-  const queryList = queries.ok ? queries.value?.queries ?? [] : [];
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
@@ -81,9 +78,9 @@ export default async function CollectionOverview({ params, searchParams }: Props
       <aside className="space-y-4 lg:sticky lg:top-24 lg:self-start">
         <div className="rounded-xl border border-border/60 bg-card p-4">
           <h2 className="flex items-center gap-2 text-sm font-semibold"><Terminal className="size-4 text-brand" aria-hidden />Query it</h2>
-          {!queries.ok ? <p className="mt-2 text-xs text-muted-foreground">The query catalog could not be loaded.</p>
-            : queryList.length === 0 ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{isObjects ? "No query template yet. Read its objects by id, search or batch read: see the Query tab." : "This collection defines no query."}</p>
-            : <ul className="mt-2 space-y-1.5">{queryList.map(q => <li key={q.name}><Link href={`${base}/query#${seg(q.name)}`} className={`font-mono text-xs ${A}`}>{q.name}</Link></li>)}</ul>}
+          <Suspense fallback={<p className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><span className="size-3 animate-spin rounded-full border-2 border-muted border-t-muted-foreground motion-reduce:animate-none" aria-hidden />Loading queries…</p>}>
+            <QueryNames collection={key} release={release} base={base} isObjects={isObjects} />
+          </Suspense>
           <Link href={`${base}/query`} className={`mt-3 inline-block text-xs font-medium ${A}`}>REST, GraphQL and curl examples</Link>
         </div>
         <div className="rounded-xl border border-border/60 bg-card p-4">
@@ -95,4 +92,14 @@ export default async function CollectionOverview({ params, searchParams }: Props
       </aside>
     </div>
   );
+}
+
+
+/** The collection's query names, loaded apart from the rest of the page. */
+async function QueryNames({ collection, release, base, isObjects }: { collection: string; release?: string; base: string; isObjects: boolean }) {
+  const queries = await attempt(() => getOrNull<{ queries: CatalogQuery[] }>(`collections/${seg(collection)}/queries`, { release }));
+  const list = queries.ok ? queries.value?.queries ?? [] : [];
+  if (!queries.ok) return <p className="mt-2 text-xs text-muted-foreground">The query catalog could not be loaded.</p>;
+  if (list.length === 0) return <p className="mt-2 text-xs leading-5 text-muted-foreground">{isObjects ? "No query template yet. Read its objects by id, search or batch read: see the Query tab." : "This collection defines no query."}</p>;
+  return <ul className="mt-2 space-y-1.5">{list.map(q => <li key={q.name}><Link href={`${base}/query#${seg(q.name)}`} className={`font-mono text-xs ${A}`}>{q.name}</Link></li>)}</ul>;
 }
