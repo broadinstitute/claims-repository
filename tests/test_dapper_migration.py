@@ -92,8 +92,8 @@ def _old_deposit(con, document: dict, collection: str | None = None, release: st
                 con.execute(con.dialect.insert_ref, (oid, ref))
         dep = api_keys.new_deposit_id()
         con.execute("INSERT INTO deposits (deposit_id, key_id, received_at, object_count, collection_key, "
-                    "release_version) VALUES (?, 'key_old', datetime('now'), ?, ?, ?)",
-                    (dep, len(nodes), collection, release))
+                    "release_version) VALUES (?, 'key_old', ?, ?, ?, ?)",
+                    (dep, dmig._now(), len(nodes), collection, release))
         con.executemany("INSERT INTO deposit_objects (deposit_id, object_id, status) VALUES (?, ?, 'created')",
                         [(dep, oid) for oid, _, _ in nodes])
         cls_of = {"used_edges": "Used"}
@@ -110,8 +110,8 @@ def _old_deposit(con, document: dict, collection: str | None = None, release: st
 def _open(con, key, version):
     with con:
         con.execute("INSERT INTO object_releases (collection_key, version, state, definition, opened_at, opened_by) "
-                    "VALUES (?, ?, 'open', ?, datetime('now'), 'key_old')",
-                    (key, version, json.dumps(cobjects.definition(con, key))))
+                    "VALUES (?, ?, 'open', ?, ?, 'key_old')",
+                    (key, version, json.dumps(cobjects.definition(con, key)), dmig._now()))
 
 
 def _plan(**kw) -> dict:
