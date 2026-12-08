@@ -7,8 +7,8 @@ const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: { default: "OpenDORE · Open Digital Object Registry & Exchange", template: "%s · OpenDORE" },
-  description: "OpenDORE, the Open Digital Object Registry & Exchange: a registry of DAPPER objects",
+  title: { default: "OpenDORE · Open Digital Object Registry and Exchange", template: "%s · OpenDORE" },
+  description: "OpenDORE, the Open Digital Object Registry and Exchange: a registry of DAPPER objects",
   robots: { index: false, follow: false },
 };
 

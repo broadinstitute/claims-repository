@@ -8,7 +8,7 @@ import { userAccess } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  description: "OpenDORE, the Open Digital Object Registry & Exchange: content-addressed DAPPER objects (scientific accounts, claims, propositions, evidence, files, activities) organised into collections.",
+  description: "OpenDORE, the Open Digital Object Registry and Exchange: content-addressed DAPPER objects (scientific accounts, claims, propositions, evidence, files, activities) organised into collections.",
 };
 
 export default async function PublicLayout({ children }: { children: React.ReactNode }) {
