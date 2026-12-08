@@ -11,7 +11,7 @@ test("llms.txt follows llmstxt.org: title, summary, then link sections", () => {
   ] });
   const lines = text.split("\n");
   assert.equal(lines[0], "# OpenDORE");
-  assert.match(lines[2], /^> OpenDORE \(Open Digital Object Registry and Exchange\)/);
+  assert.match(lines[2], /^> OpenDORE \(Open Digital Object Registry & Exchange\)/);
   assert.ok(text.endsWith("\n") && !text.endsWith("\n\n"));
   assert.ok(lines.includes("- [Getting started](https://site.example/docs/getting-started): What OpenDORE holds."));
   assert.ok(lines.includes("- [Query catalog](https://api.example/claims/v1/queries): every collection's queries, parameters, defaults and examples (JSON)"));
