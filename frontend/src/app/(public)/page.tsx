@@ -21,17 +21,16 @@ async function trending(): Promise<Trending | null> {
   }
 }
 
-/** What the opening sentence means, term by term. */
+/** What OpenDORE gives you, under the opening. */
 const MEANING: { term: string; text: string }[] = [
-  { term: "Scientific claims",
-    text: "A claim states what your data shows, such as a gene's association with a trait, together with its evidence, " +
-      "the files it was read from and the analysis that produced it." },
-  { term: "Content-addressed",
-    text: "Every object's id is computed from its content. The same claim gets the same id wherever it is made, and any " +
-      "change gives a new id, so an id you cite always points to exactly what you cited." },
-  { term: "DAPPER objects",
-    text: "Claims, evidence, accounts, files and analyses are written in DAPPER, an open schema for scientific claims and " +
-      "their provenance. Collections group them into numbered releases you can query by REST or GraphQL." },
+  { term: "Claims, not just files",
+    text: "Capture what your data actually shows, together with the evidence, source files and analysis that back it up." },
+  { term: "Ids you can trust",
+    text: "Each id is computed from the content itself. The same claim gets the same id wherever it is made; change a word " +
+      "and it becomes a new object, so a citation always points to exactly what was cited." },
+  { term: "Open by design",
+    text: "Built on DAPPER, an open schema for scientific claims and their provenance. Publish collections in numbered " +
+      "releases and query them over REST or GraphQL." },
 ];
 
 export default async function Home() {
@@ -49,10 +48,14 @@ export default async function Home() {
         <Logo className="size-20 sm:size-24" title="OpenDORE" />
         <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">OpenDORE</h1>
         <p className="mt-2 text-base text-muted-foreground sm:text-lg"><Acronym /></p>
-        <p className="mt-5 max-w-2xl text-lg leading-8 font-medium">
-          Turn your data into scientific claims. Make your data and your claims persistent digital objects
-          (“content‑addressed{" "}
-          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a> objects”).
+        <p className="mt-6 max-w-2xl text-xl leading-8 font-medium tracking-tight sm:text-2xl sm:leading-9">
+          Turn your data into scientific claims that last.
+        </p>
+        <p className="mt-3 max-w-2xl text-[15px] leading-7 text-muted-foreground">
+          Every claim, with the evidence behind it, becomes a persistent digital object: a content&#8209;addressed{" "}
+          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a>{" "}
+          object whose id is its fingerprint. Publish once, and anyone can find it, cite it and query it, knowing it will
+          never quietly change.
         </p>
         <SearchBox large className="mt-8 w-full max-w-2xl" />
         <p className="mt-3 text-xs text-muted-foreground">
@@ -62,7 +65,7 @@ export default async function Home() {
       </div>
     </section>
 
-    <section aria-label="What that means" className="grid gap-4 pb-6 sm:grid-cols-3">
+    <section aria-label="Why OpenDORE" className="grid gap-4 pb-6 sm:grid-cols-3">
       {MEANING.map(m => (
         <div key={m.term} className="rounded-xl border border-border/60 bg-card p-5">
           <h2 className="text-sm font-semibold">{m.term}</h2>
