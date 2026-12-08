@@ -50,8 +50,9 @@ export default async function Home() {
         <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">OpenDORE</h1>
         <p className="mt-2 text-base text-muted-foreground sm:text-lg"><Acronym /></p>
         <p className="mt-5 max-w-2xl text-lg leading-8 font-medium">
-          Turn your data into scientific claims. These scientific claims are content‑addressed{" "}
-          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a> objects.
+          Turn your data into scientific claims. Make your data and your claims persistent digital objects
+          (“content‑addressed{" "}
+          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a> objects”).
         </p>
         <SearchBox large className="mt-8 w-full max-w-2xl" />
         <p className="mt-3 text-xs text-muted-foreground">
