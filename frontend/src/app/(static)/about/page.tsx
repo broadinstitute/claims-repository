@@ -1,13 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Boxes, Compass, FileSearch, Fingerprint, FlaskConical, Layers, Library, Network, Quote, Ruler, Tags, Users, Zap, type LucideIcon } from "lucide-react";
+import { Boxes, Fingerprint, FlaskConical, Layers, Library, Network, Quote, Ruler, Users, type LucideIcon } from "lucide-react";
 import { Acronym, Logo } from "@/components/public/logo";
 
 export const dynamic = "force-static";
 export const metadata: Metadata = {
   title: "About",
-  description: "What OpenDORE and DAPPER are, and the design principles behind them: traceable evidence, content-derived identifiers, claims generated on request, a discoverable interface and explicit score definitions.",
+  description: "Store scientific data and claims as persistent DAPPER objects, with identifiers, evidence and provenance.",
 };
 
 const LINK = "font-medium text-brand underline decoration-brand/30 underline-offset-4 hover:decoration-current";
@@ -27,18 +27,8 @@ function Topic({ id, icon: Icon, title, children }: { id?: string; icon: LucideI
 
 const Code = ({ children }: { children: ReactNode }) => <code className="rounded bg-muted/60 px-1.5 py-0.5 font-mono text-[0.85em]">{children}</code>;
 
-// The design principles of the former PIGEAN beta guide, stated for every collection.
-const PRINCIPLES: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: FileSearch, title: "Traceable evidence", text: "Measurements link to source files and value locators, so a reported value can be checked against its source." },
-  { icon: Fingerprint, title: "Content-derived identifiers", text: "Claim IDs depend on the fields defining their identity. The same identified content keeps its ID; revisions to those fields produce a different one." },
-  { icon: Zap, title: "Claims generated on request", text: "In a results collection, a claim is generated from its result row when a query first returns it, then stored; its ID resolves from then on. Nothing is generated in advance, so a revised template takes effect without reprocessing every result." },
-  { icon: Compass, title: "A discoverable interface", text: "Collections describe their results, claim templates and queries through a common interface, and the query catalog declares the supported questions, parameters, defaults and examples." },
-  { icon: Ruler, title: "Explicit score definitions", text: "Metrics retain their method-specific scales and interpretations. Evidence tiers describe a named rule, not the probability that a claim is true." },
-  { icon: Tags, title: "Identifiers and aliases", text: "Entities such as genes and traits retain their identifiers, with aliases and ontology mappings where available. Unmapped source names are not silently equated with other concepts." },
-];
-
 const RECORDS: [string, string][] = [
-  ["Statement", "The proposition being assessed, with identifiers for its subject and object (a gene and a trait, say)."],
+  ["Statement", "The proposition being assessed, with identifiers for its subject and object, such as a gene and a trait."],
   ["Scores", "Each metric with its name, scale and interpretation."],
   ["Analysis context", "The method, dataset and other inputs. The query response also identifies the collection release."],
   ["Evidence", "References to source files and locators for the reported values within them."],
@@ -57,34 +47,25 @@ export default function AboutPage() {
       </header>
 
       <p className="text-[17px] leading-8">
-        OpenDORE is a registry for scientific results. Each result is stored as a DAPPER object (a claim, the proposition it
-        assesses, its evidence, the files and activities behind it) with an identifier computed from its content, so anyone can
-        cite it, fetch it and check it. Objects are published in collections, and each collection says how to query it.
-      </p>
-      <p className="text-[15px] leading-7 text-muted-foreground">
-        Results are represented as <strong className="font-medium text-foreground">claims</strong>: statements linked to scores, analysis context and
-        evidence. The purpose is to let researchers and software, including AI agents, retrieve and cite results without losing
-        those definitions or their provenance.
+        OpenDORE stores scientific data and claims as persistent digital objects. You can publish objects you have already
+        created or use templates to turn analysis results into claims. Each object has an identifier for retrieval and citation,
+        with references to related objects and source material.
       </p>
 
-      <Topic id="dapper" icon={Network} title="Where DAPPER fits">
+      <Topic id="dapper" icon={Network} title="DAPPER">
         <p>
-          <a href={DAPPER_DOCS} target="_blank" rel="noopener noreferrer" className={LINK}>DAPPER</a> is the data model OpenDORE stores.
-          It describes a scientific statement as a proposition (subject, relation, object), a claim that assesses it with scores and a direction,
-          the evidence the claim cites, and the provenance of that evidence: publications, files, the exact values within them, and the
-          activities and software that produced them. A scientific account ties claims together to answer one question.
-        </p>
-        <p>
-          An analysis method, such as PIGEAN, produces the results; DAPPER describes them; OpenDORE makes those records queryable.
+          OpenDORE uses <a href={DAPPER_DOCS} target="_blank" rel="noopener noreferrer" className={LINK}>DAPPER</a>,
+          an open schema for scientific claims and provenance. A proposition records a statement as a subject, relation and object.
+          A claim assesses that proposition with scores and a direction, and cites its evidence. Other objects describe the publications,
+          files, values and analysis steps behind the evidence. A scientific account groups claims that address one question.
         </p>
       </Topic>
 
       <Topic id="identifiers" icon={Fingerprint} title="Identifiers from content">
         <p>
           Every object&apos;s id has the form <Code>dapper:Class.digest</Code>, where the digest is computed from the fields that define the
-          object. The same content gets the same id wherever it is stored; a change to those fields makes a new id. An id you cite keeps
-          pointing at what you read, and two groups who publish the same claim publish one object. Retaining the claim ID, collection release
-          and query parameters distinguishes a retrieved result from later revisions.
+          object&apos;s identity. Matching identity fields produce the same id; changing them produces a different one.
+          Save the claim id with the collection release and query parameters to record which result you retrieved.
         </p>
         <p>Paste any <Code>dapper:</Code> id into the search box to open it, with its references and lineage.</p>
       </Topic>
@@ -99,11 +80,13 @@ export default function AboutPage() {
           ))}
         </dl>
         <p>
-          &ldquo;Self-annotating&rdquo; means that a collection&apos;s declared templates attach these definitions and evidence references to source
-          results. The annotations describe the analysis; they do not add new biological inferences. In a results collection, a claim is generated when a query first
-          returns its result and is stored from then on, so its ID and resolver URL work for anyone you share them with. Take claim IDs from
-          query responses; an ID is not resolvable before its result has been returned. A machine-readable query catalog describes the
-          available queries, parameters and metrics, so software can inspect them before requesting results.
+          Claim templates attach these definitions and evidence references to result rows. The annotations describe the analysis;
+          they do not add new biological inferences. In a results collection, claims are created and stored when a query first returns
+          their results. Use the ids in query responses: a claim cannot be retrieved by id before it has been created.
+        </p>
+        <p>
+          The query catalog lists available queries, parameters, defaults and examples, along with metric definitions.
+          Researchers and software, including AI agents, can read it before submitting a query.
         </p>
       </Topic>
 
@@ -114,35 +97,31 @@ export default function AboutPage() {
           <li className="flex gap-2.5"><Boxes className="mt-1.5 size-4 shrink-0 text-muted-foreground" aria-hidden /><span><strong className="font-semibold">Object</strong> collections hold DAPPER documents deposited directly, such as scientific accounts.</span></li>
         </ul>
         <p>
-          Each collection declares the questions it answers as query templates, which anyone can run through REST or GraphQL, and can carry
-          its own documentation pages. Queries read the current release unless you name another, so results stay reproducible.
+          Each collection has query templates that you can run through REST or GraphQL, and can include its own documentation.
+          Queries use the current release unless you specify a version. Source result files remain in their owner&apos;s storage;
+          OpenDORE indexes them and stores the claims generated from them. Updating a claim template does not require generating
+          every claim in advance.
         </p>
       </Topic>
 
       <Topic id="organizations" icon={Users} title="Organizations">
         <p>
-          Every collection belongs to an organization. Signing in with Google gives you a personal organization; you can create team
-          organizations and add colleagues by email. Members of an organization publish its collections with the <Code>odore</Code> CLI.
-          Uploads happen only through the CLI; the website is for browsing, querying and managing organizations.
+          Sign in with Google to get a personal organization, or create a team organization and add colleagues by email.
+          Members publish collections with the <Code>odore</Code> command-line tool. Use the website to browse objects,
+          run queries and manage your organizations. Browsing and querying do not require an account.
         </p>
       </Topic>
 
-      <section id="principles" aria-labelledby="principles-heading" className="scroll-mt-24 space-y-5 border-t border-border/60 pt-7">
-        <div>
-          <h2 id="principles-heading" className="flex items-center gap-2.5 text-lg font-semibold tracking-tight">
-            <span className="grid size-9 place-items-center rounded-lg bg-brand/10 text-brand"><Compass className="size-[18px]" aria-hidden /></span>Design principles
-          </h2>
-          <p className="mt-2 max-w-[68ch] text-[15px] leading-7 text-muted-foreground">What every collection in OpenDORE is built to guarantee.</p>
-        </div>
-        <ul className="grid gap-4 sm:grid-cols-2">
-          {PRINCIPLES.map(({ icon: Icon, title, text }) => (
-            <li key={title} className="flex items-start gap-3 rounded-lg border border-border/50 bg-card p-4">
-              <Icon className="mt-0.5 size-4 shrink-0 text-brand" aria-hidden />
-              <div><h3 className="text-sm font-semibold">{title}</h3><p className="mt-1 text-sm leading-6 text-muted-foreground">{text}</p></div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <Topic id="principles" icon={Ruler} title="Scores and entity identifiers">
+        <p>
+          Scores keep the scales and interpretations defined by the analysis method. Evidence tiers follow a named rule;
+          they are not probabilities that a claim is true.
+        </p>
+        <p>
+          Genes, traits and other entities retain their identifiers, with aliases and ontology mappings where available.
+          Unmapped source names remain separate from other concepts.
+        </p>
+      </Topic>
 
       <Topic id="reuse" icon={Layers} title="Reusing results">
         <p>When you import results into another platform or analysis:</p>
@@ -152,7 +131,6 @@ export default function AboutPage() {
           <li>Keep the original response. Name the returned release when you repeat a query against the same release.</li>
           <li>Use a claim&apos;s evidence references to inspect its source: file records carry checksums, and value locators give the reported numbers&apos; positions within those files.</li>
         </ul>
-        <p className="text-muted-foreground">The same records can accompany an AI agent&apos;s answer: claim IDs identify the cited assessments, and the release and parameters record what was queried.</p>
       </Topic>
 
       <div className="flex flex-wrap gap-2 border-t border-border/60 pt-7">

@@ -1,31 +1,30 @@
 # Introduction
 
-The Knowledge Portal Network Claims Repository service allows users to search 
-and register deposited scientific claims along with their associated provenance.
+OpenDORE is the Knowledge Portal Network's registry for scientific data and claims.
+Publish existing DAPPER objects or create claims from analysis results, then retrieve
+and cite them by identifier.
 
-All claims in the service are modeled using the Dataset Attribution and Evidence
-Profile for Evidence Retrieval (DAPPER schema). DAPPER is a LinkML schema that
-models datasets, provenance, analytical processes, and claims, enabling
-reproducibility of scientific analyses by humans and AI agents. 
+The service uses [DAPPER](https://broadinstitute.github.io/dapper/model/), a LinkML
+schema for claims, datasets and provenance. Claims can reference the source files,
+values and analysis steps that support them, so researchers and software can inspect
+the evidence behind a result.
 
-DAPPER supports the creation of machine-readable, digital objects that possess
-unique digests. Each DAPPER object contains an identifier that adheres to the
-following format
+Each object has an identifier computed from the fields that define its identity:
 
 ```
 dapper:Class_Name:digest
 ```
 
-Here, `dapper` is the namespace, `Class_Name` describes the corresponding 
-class name, and `digest` is a 32 character digest that is encoded using the
+Here, `dapper` is the namespace, `Class_Name` is the object's class,
+and `digest` is a 32-character digest encoded using the
 sha512t24 algorithm ([Hart and Prlić 2020](#hart-prlic-2020)).
 
-An example DAPPER digest would be:
+For example:
 ```
 dapper:Claim.smaZYm2tK_iJhc9rU6rnUxvQDqP2ZYZ6
 ```
 
-For more information about DAPPER, and its specific classes, please visit https://broadinstitute.github.io/dapper/model/.
+The [DAPPER model reference](https://broadinstitute.github.io/dapper/model/) defines the available classes and their fields.
 
 ## References
 

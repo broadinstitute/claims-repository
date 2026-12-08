@@ -1,8 +1,8 @@
 # OpenDORE documentation
 
-OpenDORE (Open Digital Object Registry & Exchange) is the Knowledge Portal Network's claims repository service:
-collections of DAPPER objects at content addresses, the queries each collection answers, and the `odore` CLI that
-publishes them. Its repository, packages and database keep the name claims-repository.
+OpenDORE stores scientific data and claims as persistent DAPPER objects. Use the `odore` CLI to publish collections,
+then retrieve objects and query results through the website or API. OpenDORE is the Knowledge Portal Network's
+claims repository service; its repository, packages and database are named `claims-repository`.
 
 - [Introduction](introduction.md): what the service does, what DAPPER is, and how object identifiers are built.
 - [Architecture](architecture.md): where the data lives (S3, the index bucket, Aurora MySQL, DuckDB) and how sign-in, publishing and a query move through the system. A two-page [draw.io diagram](architecture.drawio).

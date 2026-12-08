@@ -1,6 +1,6 @@
 # Writing query templates
 
-A query template is a bounded, declarative plan that people run with variables. They can change the variables, never the plan, so every query a collection offers is known, checked and documented before anyone runs it.
+A query template defines how to filter, join and return a collection's records. Users supply parameter values; the template fixes the query steps and limits.
 
 ## Where templates live
 

@@ -1,10 +1,10 @@
 # Getting started
 
-OpenDORE (Open Digital Object Registry & Exchange) is a registry of content-addressed DAPPER objects, organised into collections. A results collection mints DAPPER claims from a method's output files, and an objects collection holds DAPPER objects that someone has deposited.
+OpenDORE stores scientific data and claims as persistent digital objects using the DAPPER schema. You can deposit existing objects or create claims from analysis results, then publish them in a collection for others to browse and query.
 
 ## What OpenDORE holds
 
-Every object has an id computed from its content, such as `dapper:Claim.0PUXfudRsecDkqiSX_8TONtcwuQrIP2n`. The same content always gets the same id, so an id can be cited and checked later.
+Each object's identifier is computed from the fields that define its identity, for example `dapper:Claim.0PUXfudRsecDkqiSX_8TONtcwuQrIP2n`. Matching identity fields produce the same identifier. Use it to retrieve and cite the object.
 
 Objects are grouped into collections. A collection has a short key (for example `pigean`) and a series of releases. There are two kinds:
 
@@ -23,13 +23,13 @@ You can read without signing in. Start from the collection list on the site, or 
 curl -s '{{api}}/v1/collections'
 ```
 
-Every collection describes itself: its datasets, metrics and what they mean, its claim templates and its queries.
+The collection record lists its datasets, metric definitions, claim templates and queries.
 
 ```bash
 curl -s '{{api}}/v1/collections/pigean'
 ```
 
-The query catalog lists every query the repository answers. For each query it gives the parameters, the values they take, and a request you can send as it is:
+The query catalog lists available queries with their parameters, accepted values and example requests:
 
 ```bash
 curl -s '{{api}}/v1/queries'
@@ -37,12 +37,12 @@ curl -s '{{api}}/v1/queries'
 
 [Querying](/docs/querying) explains the catalog, REST and GraphQL calls, and what a result row and a claim contain.
 
-## Publish your own
+## Publish a collection
 
-All uploads go through the `odore` command-line tool. The website never takes uploads.
+Use the `odore` command-line tool to upload objects and publish collections.
 
 1. Install the CLI and sign in with `odore login` ([CLI](/docs/cli)).
-2. Write the collection's directory: a `collection.yaml`, plus query templates and, for a results collection, claim templates. See [Writing query templates](/docs/query-templates) and [Writing claim templates](/docs/claim-templates).
+2. Create a directory containing `collection.yaml` and query templates. For a results collection, include claim templates too. See [Writing query templates](/docs/query-templates) and [Writing claim templates](/docs/claim-templates).
 3. Publish it:
    - a results collection with `odore release plan` and `odore release publish --api`;
    - an objects collection with `odore objects register` and `odore objects deposit`.
@@ -50,13 +50,13 @@ All uploads go through the `odore` command-line tool. The website never takes up
 
 New collections go into your personal organization unless you name another one with `--org`.
 
-> New: needs the current CLI and API. Organizations, `--org`, collection docs and sign-in with any Google account arrive with this change.
+Organizations, `--org` and collection docs require a CLI and API version that supports them. Update older installations before using these features.
 
 Each collection declares the prefixes its identifiers use, such as `HGNC.SYMBOL` or `KPN.TRAIT`. See [Prefixes](/docs/prefixes).
 
 ## Sign in on the site
 
-Signing in on the site is only needed to see your own work. Use any Google account at `{{site}}/signin` ([sign in](/signin)).
+Sign in with a Google account at `{{site}}/signin` ([sign in](/signin)) to manage your collections and organizations.
 
 Your account page, `{{site}}/account` ([account](/account)), lists:
 
@@ -65,9 +65,9 @@ Your account page, `{{site}}/account` ([account](/account)), lists:
 
 From there you can create a team organization and add people to it. The same Google account approves your CLI sign-ins at `{{site}}/device`.
 
-## Where to read more
+## Operator documentation
 
-The repository's own documentation covers operator detail:
+For collection setup and service administration:
 
 - [Creating a collection](https://github.com/broadinstitute/claims-repository/blob/main/docs/creating-a-collection.md): the full walk-through, with PIGEAN as the example.
 - [Collections](https://github.com/broadinstitute/claims-repository/blob/main/docs/collections.md): the design of results and objects collections.

@@ -8,11 +8,11 @@ import path from "node:path";
 export type DocEntry = { slug: string; title: string; summary: string; group: "Start" | "Publish" | "Query" };
 
 export const DOCS: DocEntry[] = [
-  { slug: "getting-started", title: "Getting started", group: "Start", summary: "What OpenDORE holds, and the three things people do with it: query, publish, sign in." },
-  { slug: "cli", title: "The odore CLI", group: "Publish", summary: "Install it, sign in from the terminal, and register, deposit, publish and push docs." },
+  { slug: "getting-started", title: "Getting started", group: "Start", summary: "Browse stored objects, run a query or publish a collection." },
+  { slug: "cli", title: "The odore CLI", group: "Publish", summary: "Install the command-line tool and sign in to publish objects, results and collection docs." },
   { slug: "organizations", title: "Organizations", group: "Publish", summary: "Personal and team organizations, owners and members, and which collections you may publish to." },
   { slug: "claim-templates", title: "Writing claim templates", group: "Publish", summary: "How a results collection turns rows of method output into DAPPER claims." },
-  { slug: "query-templates", title: "Writing query templates", group: "Publish", summary: "Declare the questions a collection answers: parameters, plans, joins and limits." },
+  { slug: "query-templates", title: "Writing query templates", group: "Publish", summary: "Define queries with parameters, joins and result limits." },
   { slug: "prefixes", title: "Prefixes", group: "Publish", summary: "How a collection declares the CURIE prefixes its objects use, and how the site links them." },
   { slug: "collection-docs", title: "Collection docs", group: "Publish", summary: "Write guides for your collection in markdown and push them with the CLI." },
   { slug: "querying", title: "Querying", group: "Query", summary: "The query catalog, REST and GraphQL runQuery, object reads, and what a response contains." },

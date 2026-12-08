@@ -2,7 +2,7 @@
 
 Every collection belongs to an organization, and the organization decides who may publish to it. You have a personal organization from your first sign-in, and you can create team organizations to publish with other people.
 
-> New: needs the current CLI and API. Organizations, the account pages and `--org` arrive with this change. An API that predates it has no organizations.
+Organizations, account pages and `--org` require a CLI and API version with organization support. Older APIs do not have organizations.
 
 ## Your personal organization
 
@@ -33,7 +33,7 @@ An organization always keeps at least one owner. Removing or demoting the last o
 
 Owners manage members at `{{site}}/account/orgs/KEY`, where `KEY` is the organization's key. Add a person by their Google email. They do not need to have signed in yet: the membership is waiting for them when they first do. The members list shows who has signed in.
 
-## Which organization a new collection lands in
+## Assigning a collection to an organization
 
 A collection's organization is set when the collection is first created, by whichever command creates it:
 
@@ -68,7 +68,7 @@ Collections published before organizations existed have no organization. Only th
 
 Deposit keys (the `X-API-Key` header, used by services such as REVEAL) are not tied to organizations. A key may write to the collections it has been granted, as before.
 
-## Where you see this
+## Organization information
 
 - `{{site}}/account` ([account](/account)): your organizations with your role in each, and the collections in them, including collections whose only releases are still open.
 - Each collection's page on the site shows its organization.

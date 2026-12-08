@@ -1,6 +1,6 @@
 # Writing claim templates
 
-In a results collection, claim templates say how one row of a result file becomes DAPPER claims: a proposition, scores, evidence that points at the exact bytes of each number, and the claim itself. No code of yours runs in the service; templates are text with placeholders, plus a fixed set of rules the manifest declares.
+Claim templates convert result rows into DAPPER claims, including propositions, scores and evidence references to the source values. Templates use text placeholders and rules declared in the collection manifest; they do not execute your code in the service.
 
 ## Where templates live
 
