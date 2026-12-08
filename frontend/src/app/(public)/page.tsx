@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, BookOpen, Terminal } from "lucide-react";
 import { CollectionCards, TrendingRow } from "@/components/public/collections";
-import { Logo } from "@/components/public/logo";
+import { Acronym, Logo } from "@/components/public/logo";
 import { attempt, Problem } from "@/components/public/problem";
 import { A } from "@/components/public/refs";
 import { SearchBox } from "@/components/public/search-box";
@@ -21,6 +21,19 @@ async function trending(): Promise<Trending | null> {
   }
 }
 
+/** What the opening sentence means, term by term. */
+const MEANING: { term: string; text: string }[] = [
+  { term: "Scientific claims",
+    text: "A claim states what your data shows, such as a gene's association with a trait, together with its evidence, " +
+      "the files it was read from and the analysis that produced it." },
+  { term: "Content-addressed",
+    text: "Every object's id is computed from its content. The same claim gets the same id wherever it is made, and any " +
+      "change gives a new id, so an id you cite always points to exactly what you cited." },
+  { term: "DAPPER objects",
+    text: "Claims, evidence, accounts, files and analyses are written in DAPPER, an open schema for scientific claims and " +
+      "their provenance. Collections group them into numbered releases you can query by REST or GraphQL." },
+];
+
 export default async function Home() {
   // Independent reads: the search box renders even when the API is down or slow.
   const [collections, objects, hot] = await Promise.all([
@@ -33,12 +46,12 @@ export default async function Home() {
     <section className="relative -mx-4 -mt-8 overflow-hidden px-4 pt-14 pb-10 sm:-mx-6 sm:px-6 sm:pt-20 sm:pb-14">
       <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,color-mix(in_oklab,var(--brand)_13%,transparent),transparent_65%)]" />
       <div className="relative mx-auto flex max-w-3xl flex-col items-center text-center">
-        <Logo className="size-16 sm:size-20" title="OpenDORE" />
+        <Logo className="size-20 sm:size-24" title="OpenDORE" />
         <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">OpenDORE</h1>
-        <p className="mt-2 text-base text-muted-foreground sm:text-lg">Open Digital Object Registry & Exchange</p>
-        <p className="mt-5 max-w-2xl text-[15px] leading-7">
-          Scientific results as content-addressed <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={`font-medium ${A}`}>DAPPER</a> objects:
-          claims, evidence, accounts and files, each with an id computed from its content, organised into collections you can query.
+        <p className="mt-2 text-base text-muted-foreground sm:text-lg"><Acronym /></p>
+        <p className="mt-5 max-w-2xl text-lg leading-8 font-medium">
+          Turn your data into scientific claims. These scientific claims are content‑addressed{" "}
+          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a> objects.
         </p>
         <SearchBox large className="mt-8 w-full max-w-2xl" />
         <p className="mt-3 text-xs text-muted-foreground">
@@ -46,6 +59,15 @@ export default async function Home() {
           Try <Link href="/search?class=ScientificAccount" className={A}>ScientificAccount</Link>, <Link href="/search?class=Claim" className={A}>Claim</Link> or <Link href="/search?q=diabetes" className={A}>diabetes</Link>
         </p>
       </div>
+    </section>
+
+    <section aria-label="What that means" className="grid gap-4 pb-6 sm:grid-cols-3">
+      {MEANING.map(m => (
+        <div key={m.term} className="rounded-xl border border-border/60 bg-card p-5">
+          <h2 className="text-sm font-semibold">{m.term}</h2>
+          <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{m.text}</p>
+        </div>
+      ))}
     </section>
 
     {hot && hot.collections.length > 0 && <div className="pt-4"><TrendingRow window={hot.window_days} collections={hot.collections} /></div>}

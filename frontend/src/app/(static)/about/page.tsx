@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Boxes, Compass, FileSearch, Fingerprint, FlaskConical, Layers, Library, Network, Quote, Ruler, Tags, Users, Zap, type LucideIcon } from "lucide-react";
-import { Logo } from "@/components/public/logo";
+import { Acronym, Logo } from "@/components/public/logo";
 
 export const dynamic = "force-static";
 export const metadata: Metadata = {
@@ -52,7 +52,7 @@ export default function AboutPage() {
         <Logo className="size-14" title="OpenDORE" />
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">About OpenDORE</h1>
-          <p className="mt-1 text-muted-foreground">The Open Digital Object Registry & Exchange</p>
+          <p className="mt-1 text-muted-foreground"><Acronym /></p>
         </div>
       </header>
 

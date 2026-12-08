@@ -10,7 +10,7 @@ export type LlmsInput = {
 };
 
 export const LLMS_TITLE = "OpenDORE";
-export const LLMS_SUMMARY = "OpenDORE (Open Digital Object Registry & Exchange) is a registry of content-addressed DAPPER objects "
+export const LLMS_SUMMARY = "OpenDORE (Open Digital Object Registry and Exchange) is a registry of content-addressed DAPPER objects "
   + "(scientific accounts, claims, propositions, evidence, files and activities) organised into collections. Each collection "
   + "publishes numbered releases and declares the queries it answers, which anyone can run over REST or GraphQL.";
 
