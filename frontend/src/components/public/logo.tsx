@@ -14,9 +14,9 @@ export function Logo({ className = "size-7", title }: { className?: string; titl
   );
 }
 
-/** "The Open Digital Object Registry and Exchange", with the letters of ODORE (the CLI's name) in bold. */
+/** "The Open Digital Object Registry & Exchange", with the letters of DORE in bold: Open + DORE is OpenDORE. */
 export function Acronym() {
-  return <>The <b className="font-semibold text-foreground">O</b>pen <b className="font-semibold text-foreground">D</b>igital{" "}
-    <b className="font-semibold text-foreground">O</b>bject <b className="font-semibold text-foreground">R</b>egistry and{" "}
+  return <>The Open <b className="font-semibold text-foreground">D</b>igital{" "}
+    <b className="font-semibold text-foreground">O</b>bject <b className="font-semibold text-foreground">R</b>egistry &amp;{" "}
     <b className="font-semibold text-foreground">E</b>xchange</>;
 }

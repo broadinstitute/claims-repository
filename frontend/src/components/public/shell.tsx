@@ -31,7 +31,7 @@ export function PublicShell({ children, user }: { children: ReactNode; user?: He
       <main id="main" className="mx-auto w-full max-w-6xl flex-1 space-y-6 px-4 py-8 sm:px-6">{children}</main>
       <footer className="border-t border-border/50">
         <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-5 text-xs text-muted-foreground sm:px-6">
-          <span className="flex items-center gap-2"><Logo className="size-4" /> OpenDORE · Open Digital Object Registry and Exchange</span>
+          <span className="flex items-center gap-2"><Logo className="size-4" /> OpenDORE · Open Digital Object Registry & Exchange</span>
           <span className="flex flex-wrap gap-x-4 gap-y-1">
             <Link href="/about" className="underline-offset-4 hover:underline">About</Link>
             <Link href="/docs" className="underline-offset-4 hover:underline">Docs</Link>
