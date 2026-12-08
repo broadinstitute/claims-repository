@@ -7,8 +7,8 @@ Use `odore` to sign in and publish to OpenDORE from your terminal. It registers 
 The CLI runs from a clone of the repository, with Python 3.12. To read result files on S3 it also needs the AWS CLI, with credentials that can list and get those files.
 
 ```bash
-git clone https://github.com/broadinstitute/claims-repository.git
-cd claims-repository
+git clone https://github.com/broadinstitute/opendore.git
+cd opendore
 python3 -m venv .venv
 .venv/bin/pip install -r requirements-cli.txt
 ```
