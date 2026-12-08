@@ -1,6 +1,6 @@
 # The odore CLI
 
-`odore` is the command-line tool for publishing to OpenDORE. It signs you in, registers collections, publishes results releases, deposits objects and pushes collection docs; the website never takes uploads.
+Use `odore` to sign in and publish to OpenDORE from your terminal. It registers collections, deposits objects, publishes results releases and uploads collection documentation.
 
 ## Install
 
@@ -36,7 +36,7 @@ odore login --api {{api}}
 
 The CLI prints a link and a code, then waits. Open the link (`{{site}}/device?code=...`) in a browser on any machine, sign in with your Google account, check the code and the requesting host, and approve. Only approve a code you started yourself. The code expires after 10 minutes.
 
-> New: needs the current CLI and API. Any Google account can approve its own sign-in.
+Use a current CLI and API version to sign in with any Google account.
 
 If the command would time out before you approve (for example, when an agent runs it), split it in two:
 
@@ -60,7 +60,7 @@ odore whoami --api {{api}}
 
 It prints the signed-in email, the token's id and expiry, and where the token came from.
 
-> New: needs the current CLI and API. `odore whoami` also lists your organizations and your role in each. It reads them from `GET {{api}}/v1/auth/whoami`, which answers `{email, organizations: [{key, name, kind, role}], token: {expires_at}}`.
+On API versions with organization support, `odore whoami` also lists your organizations and your role in each. It reads them from `GET {{api}}/v1/auth/whoami`, which returns `{email, organizations: [{key, name, kind, role}], token: {expires_at}}`.
 
 ### Sign out
 
@@ -74,7 +74,7 @@ This revokes the token on the server and removes it from the credentials file.
 
 Every collection belongs to an organization. When you first create a collection, the CLI puts it in your personal organization. To put it in a team organization you belong to, add `--org` with the organization's key.
 
-> New: needs the current CLI and API. `--org` is accepted by `odore objects register`, `odore objects deposit`, `odore release publish --api` and `odore collection docs`.
+With organization support, `--org` is accepted by `odore objects register`, `odore objects deposit`, `odore release publish --api` and `odore collection docs`.
 
 `--org` chooses the organization only when the collection is new. After that the collection stays in its organization, and any member of that organization may publish to it; naming a different organization is refused (409). [Organizations](/docs/organizations) has the rules.
 

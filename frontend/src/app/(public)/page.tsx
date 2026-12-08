@@ -21,18 +21,6 @@ async function trending(): Promise<Trending | null> {
   }
 }
 
-/** What OpenDORE gives you, under the opening. */
-const MEANING: { term: string; text: string }[] = [
-  { term: "Claims, not just files",
-    text: "Capture what your data actually shows, together with the evidence, source files and analysis that back it up." },
-  { term: "Ids you can trust",
-    text: "Each id is computed from the content itself. The same claim gets the same id wherever it is made; change a word " +
-      "and it becomes a new object, so a citation always points to exactly what was cited." },
-  { term: "Open by design",
-    text: "Built on DAPPER, an open schema for scientific claims and their provenance. Publish collections in numbered " +
-      "releases and query them over REST or GraphQL." },
-];
-
 export default async function Home() {
   // Independent reads: the search box renders even when the API is down or slow.
   const [collections, objects, hot] = await Promise.all([
@@ -48,14 +36,9 @@ export default async function Home() {
         <Logo className="size-20 sm:size-24" title="OpenDORE" />
         <h1 className="mt-5 text-4xl font-semibold tracking-tight sm:text-5xl">OpenDORE</h1>
         <p className="mt-2 text-base text-muted-foreground sm:text-lg"><Acronym /></p>
-        <p className="mt-6 max-w-2xl text-xl leading-8 font-medium tracking-tight sm:text-2xl sm:leading-9">
-          Turn your data into scientific claims that last.
-        </p>
-        <p className="mt-3 max-w-2xl text-[15px] leading-7 text-muted-foreground">
-          Every claim, with the evidence behind it, becomes a persistent digital object: a content&#8209;addressed{" "}
-          <a href="https://broadinstitute.github.io/dapper/" target="_blank" rel="noopener noreferrer" className={A}>DAPPER</a>{" "}
-          object whose id is its fingerprint. Publish once, and anyone can find it, cite it and query it, knowing it will
-          never quietly change.
+        <p className="mt-6 max-w-2xl text-base leading-7 text-muted-foreground sm:text-lg sm:leading-8">
+          Publish your scientific data and claims as persistent digital objects. OpenDORE gives each object an identifier
+          you can use to retrieve and cite it, and keeps claims linked to their evidence and the analyses that produced them.
         </p>
         <SearchBox large className="mt-8 w-full max-w-2xl" />
         <p className="mt-3 text-xs text-muted-foreground">
@@ -65,22 +48,13 @@ export default async function Home() {
       </div>
     </section>
 
-    <section aria-label="Why OpenDORE" className="grid gap-4 pb-6 sm:grid-cols-3">
-      {MEANING.map(m => (
-        <div key={m.term} className="rounded-xl border border-border/60 bg-card p-5">
-          <h2 className="text-sm font-semibold">{m.term}</h2>
-          <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{m.text}</p>
-        </div>
-      ))}
-    </section>
-
     {hot && hot.collections.length > 0 && <div className="pt-4"><TrendingRow window={hot.window_days} collections={hot.collections} /></div>}
 
     <section aria-labelledby="collections-heading" className="space-y-4 pt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="collections-heading" className="text-xl font-semibold tracking-tight">Collections</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Each collection groups its objects, publishes numbered releases and documents how to query it.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Browse published objects and results, with documentation and queries for each collection.</p>
         </div>
         {all.length > 0 && <Link href="/collections" className={`inline-flex items-center gap-1 text-sm font-medium ${A}`}>All collections<ArrowRight className="size-3.5" aria-hidden /></Link>}
       </div>
@@ -90,10 +64,10 @@ export default async function Home() {
     <section aria-labelledby="publish-heading" className="mt-4 rounded-xl border border-border/60 bg-sidebar/60 p-6 sm:p-7">
       <div className="flex flex-col gap-5 md:flex-row md:items-center md:justify-between">
         <div className="max-w-2xl">
-          <h2 id="publish-heading" className="text-lg font-semibold tracking-tight">Publish your own</h2>
+          <h2 id="publish-heading" className="text-lg font-semibold tracking-tight">Publish a collection</h2>
           <p className="mt-1.5 text-sm leading-6 text-muted-foreground">
-            Sign in with Google, then publish a collection for your organization from the <code className="font-mono text-[13px]">odore</code> CLI.
-            Write its claim templates and queries once; anyone can query it here, through REST or GraphQL.
+            Use the <code className="font-mono text-[13px]">odore</code> command-line tool to publish existing DAPPER objects
+            or create claims from your analysis results. Sign in with Google to publish for yourself or your organization.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">

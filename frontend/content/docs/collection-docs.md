@@ -1,8 +1,8 @@
 # Collection docs
 
-A collection can carry its own pages of documentation: a guide to its results, how to query it, how to use it from an AI agent. You write them as markdown files in the collection's directory, list them in `collection.yaml`, and push them with the CLI.
+Add documentation to your collection as Markdown files. List the files in `collection.yaml` and publish them with the CLI. These pages can explain results, provide query examples or document how to use the collection from an AI agent.
 
-> New: needs the current CLI and API. Collection docs, `odore collection docs` and the docs routes below arrive with this change.
+Collection docs require a CLI and API version that supports `odore collection docs` and the documentation routes below.
 
 ## List the pages in collection.yaml
 
@@ -77,7 +77,7 @@ Docs belong to the collection, not to a release. You can fix a typo or add a pag
 
 Each page is stored as a content-addressed DAPPER File holding its markdown, so every version of a page has its own id. Earlier versions are kept.
 
-## Where they show up
+## Page URLs
 
 Each page is at `{{site}}/collections/KEY/docs/PAGE`. The PIGEAN guide, for example, is [/collections/pigean/docs/guide](/collections/pigean/docs/guide).
 

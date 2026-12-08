@@ -1,6 +1,6 @@
 # Querying
 
-Every query OpenDORE answers is a collection's query template, run with variables over REST or GraphQL. This page shows how to find a query, fill its parameters, run it, and read the rows and claims it returns, using the `pigean` collection as the example.
+Run a collection's query templates through REST or GraphQL to retrieve results and their claims. The examples below use the `pigean` collection.
 
 No sign-in is needed to read. In the examples, `{{api}}` is the API's base URL.
 
@@ -12,7 +12,7 @@ The query catalog lists every query with what it takes and returns:
 curl -s '{{api}}/v1/queries'
 ```
 
-The answer has three members:
+The response contains:
 
 - `guide`: how to call a query and what a result looks like. It is the reference for the shapes on this page.
 - `queries`: one entry per query, with its `collection`, `name`, `description`, `params`, `returns` (row kinds, metrics and what each means, joins, the claim keys it serves), the `plan`, `notes`, and a `run` block holding a GraphQL and a REST request that run as given.
@@ -68,7 +68,7 @@ curl -s -X POST '{{api}}/v1/collections/pigean/queries/top-genes-with-sets:run' 
 
 To get the claims that state each row's numbers, with ids to cite, change `"claims": []` to `"claims": ["measurement"]`, or leave `claims` out for every claim key.
 
-Serving a claim records that the repository asserted it. The first time a claim is served, it is minted and stored; later serves are counted. A claim's id depends only on its row, the file's bytes and its template, so it is the same whenever it is first served.
+The repository creates and stores a claim when a query first returns it, and counts subsequent requests. Its identifier depends on the result, source file, template and the manifest's minting section. See [Writing claim templates](/docs/claim-templates#what-decides-a-claims-id) for the identity rules.
 
 A query that may take longer than a minute can run as a job: add `?async=true` to the URL. The answer is 202 with a job; poll `GET {{api}}/v1/jobs/JOB_ID` and read the response from `GET {{api}}/v1/jobs/JOB_ID/result`.
 
@@ -101,7 +101,7 @@ Other read fields:
 | `dapperObject(id)` | Any stored DAPPER document, verbatim. |
 | `identifierResolution` | The canonical id form and DAPPER's own prefixes. |
 
-### Ask your own question with rows
+### Custom queries with rows
 
 For a question no template asks, `rows` reads one row kind of a collection, filtered by dimension values, subject and metric conditions, ordered by one of that kind's metrics, at most 500 rows. `joined` follows edges from each row (at most 50 per row).
 
