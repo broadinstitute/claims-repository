@@ -223,7 +223,8 @@ I=s3://cyaka-claims-index-test/pigean-<library>             # QA's test bucket
 ./bin/odore release publish $C 2026.12.1 --api qa --index-to $I --workers 4 --workdir $HOME/claims-local/work
 ```
 
-QA and prod share one database, so a release published into QA is listed by prod as well.
+QA and prod have separate databases (since 2026-12-11), so a release published into QA is not listed by prod.
+To publish into prod, sign in to it and publish to it: `--api https://api-prod.hugeampkpnbi.org/api/opendore` on both commands.
 
 Serve the deployment and use the API:
 

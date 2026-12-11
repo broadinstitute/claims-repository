@@ -16,7 +16,7 @@ The collection must be registered (`odore objects register`) with an open releas
 (POST /v1/collections/{key}/releases). Running it again changes nothing for objects already placed.
 
 Database: a SQLite file (--db, required) unless CLAIMS_MYSQL_HOST is set. On MySQL, --apply also needs
---confirm-mysql, because QA and prod share one database.
+--confirm-mysql, because that is a deployment's live database.
 """
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def main(argv=None) -> int:
     if not mysql and not args.db:
         parser.error("--db names the SQLite database (the repository's claims.db is never assumed)")
     if mysql and args.apply and not args.confirm_mysql:
-        parser.error("--apply on MySQL needs --confirm-mysql: QA and prod share one database")
+        parser.error("--apply on MySQL needs --confirm-mysql: that is a deployment's live database")
     path = None if mysql else str(Path(args.db).resolve())
     if path is not None and not Path(path).is_file():
         parser.error(f"{args.db} is not a database file")

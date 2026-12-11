@@ -95,7 +95,7 @@ function Actions({ run }: { run: MigrationRun }) {
         <div className="rounded-lg border border-border/50 bg-muted/30 px-4 py-3 text-sm leading-6">
           <div className="font-medium">What apply does</div>
           <ul className="mt-1 list-disc space-y-0.5 pl-5">
-            <li>QA and prod share one database, so this applies once for both.</li>
+            <li>This applies to this deployment&apos;s database only. QA and prod each have their own.</li>
             <li>Old ids keep resolving and gain <Mono>deprecated_by</Mono>.</li>
             <li>Nothing stored is edited, except that open releases are updated in place.</li>
           </ul>

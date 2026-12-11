@@ -227,7 +227,7 @@ Planning, applying and cancelling are `admin_write` actions, audited in `admin_a
 .venv/bin/python scripts/dapper_migrate.py cancel mig_01a2... --db scratch.db
 ```
 
-On MySQL, `apply` refuses to run without `--confirm-mysql`, because QA and prod share one database. Only one run
+On MySQL, `apply` refuses to run without `--confirm-mysql`, because that is a deployment's live database. Only one run
 plans or applies at a time; a stalled run doesn't count.
 
 The `odore` CLI has no migration command. The admin API accepts only the console's signed assertions, and
@@ -251,7 +251,8 @@ The `odore` CLI has no migration command. The admin API accepts only the console
 
 ## When DAPPER releases: the order of operations
 
-QA and prod share one database. Apply each migration once, with the console of either deployment.
+QA and prod each have their own database (since 2026-12-11). Apply each migration to each of them, with that
+deployment's console.
 
 1. **In DAPPER:** the release ships its converter step, with fixtures of the previous release and tests.
 2. **Vendor it:** run `scripts/vendor_dapper.py --dapper ~/src/research/dapper --ref <tag>`. It must report a chain

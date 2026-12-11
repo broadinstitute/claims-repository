@@ -4,7 +4,8 @@ name: Deploy the OpenDORE site
 #   main    -> Production  https://opendore.vercel.app        (claims-repository.vercel.app redirects there)
 #   staging -> staging     https://opendore-staging.vercel.app (Vercel custom environment "staging")
 # Vercel's GitHub app is not installed on the broadinstitute org, so this workflow deploys with the Vercel CLI
-# instead. Both environments read the same Vercel environment variables; today both point at the QA API.
+# instead. On Vercel, CLAIMS_API_URL and CLAIMS_ADMIN_GATEWAY_SECRET have one value per environment: Production
+# calls the prod API and staging the QA API. The Google sign-in variables and ADMIN_EMAILS are shared.
 #
 # Secret: VERCEL_TOKEN, a Vercel access token scoped to "Chase Yakaboski's projects".
 

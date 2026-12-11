@@ -113,19 +113,19 @@ The organization key column is `org_key` (`key` is a reserved word in MySQL). Ch
 
 ## Operating it
 
-1. **Every API build on the shared database must run this build before the site lets non-admins sign in.** An
+1. **Every API build that reads a database must run this build before the site lets non-admins sign in.** An
    older build checks no organization: it lets any valid `odore login` token publish to any collection, and
-   tokens are shared through the database. Deploy QA and prod (and any other service on that database) first,
-   then open sign-in on the site.
+   tokens are stored in the database. QA and prod have had separate databases since 2026-12-11, each read by
+   one deployment: deploy it first, then open sign-in on the site that calls it.
 2. Apply `schema/migrations/014_organizations.sql` (`scripts/migrate.py`) before deploying the build. It adds
    tables and one nullable column; the build before it keeps serving on the migrated database. But a release
    recorded by the older build (it rewrites the collection's row with `REPLACE`) drops that collection's
-   organization: while QA and prod run different builds, publish only through the new one, and re-assign a
+   organization: while an older build still reads the same database, publish only through the new one, and re-assign a
    collection that lost its organization.
 3. Set `CLAIMS_ADMIN_EMAILS` on the API: the admins who may still publish to legacy collections. Unset, no one
    may until they are assigned.
-4. Set `CLAIMS_DEVICE_URL` on the API to the site's device page (default
-   `https://claims-repository.vercel.app/device`).
+4. Set `CLAIMS_DEVICE_URL` on the API to the device page of the site that calls it: prod
+   `https://opendore.vercel.app/device`, QA `https://opendore-staging.vercel.app/device`.
 5. Assign existing collections to organizations. The organization must exist: create it on the site first, and
    add its members. Then, for each collection:
 
@@ -134,5 +134,5 @@ The organization key column is `org_key` (`key` is a reserved word in MySQL). Ch
    scripts/assign_collection.py pigean kpn --apply
    ```
 
-   On MySQL (QA and prod share it) the script refuses to run without `--confirm-mysql`. A collection already in
+   On MySQL (a deployment's live database) the script refuses to run without `--confirm-mysql`. A collection already in
    another organization moves only with `--move`.

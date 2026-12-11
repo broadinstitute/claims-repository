@@ -89,8 +89,8 @@ def build_definition(col: Collection, prefix: str | None = None) -> tuple[dict, 
         vocab_files.append(keep(_source_file_doc(SourceFile(path=path, rel=rel, data=path.read_bytes(), doc={}),
                                                  f"{col.key} {what} for {dim}.", "text/tab-separated-values",
                                                  location=at(rel))))
-    # object_kinds and queries are optional now, but a build from before that (QA and prod share the database and
-    # deploy apart) reads manifest["object_kinds"] / ["queries"] of every current release: store them, empty.
+    # object_kinds and queries are optional now, but a build from before that (two builds may read one database
+    # during a deploy) reads manifest["object_kinds"] / ["queries"] of every current release: store them, empty.
     manifest = {**col.doc, "object_kinds": col.doc.get("object_kinds") or {}, "queries": col.doc.get("queries") or []}
     record = {"kind": "objects", "manifest": manifest, "templates": [], "queries": queries,
               "manifest_file_id": manifest_file, "vocabulary_file_ids": vocab_files,
