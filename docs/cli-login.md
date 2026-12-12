@@ -28,7 +28,7 @@ receives a token.
 
 ```text
 server$ odore login --api https://api-qa.hugeampkpnbi.org/api/opendore
-  To sign in, open  https://claims-repository.vercel.app/device
+  To sign in, open  https://opendore-staging.vercel.app/device
   and enter         WDJB-MJHT
   Requested from pigean-runner (203.0.113.7). The code expires in 10 minutes.
   waiting...
@@ -63,8 +63,8 @@ sequenceDiagram
 
 ```json
 {"device_code": "<43 url-safe characters>", "user_code": "WDJB-MJHT",
- "verification_uri": "https://claims-repository.vercel.app/device",
- "verification_uri_complete": "https://claims-repository.vercel.app/device?code=WDJB-MJHT",
+ "verification_uri": "https://opendore-staging.vercel.app/device",
+ "verification_uri_complete": "https://opendore-staging.vercel.app/device?code=WDJB-MJHT",
  "expires_in": 600, "interval": 5}
 ```
 
@@ -84,8 +84,16 @@ The device code is then consumed. Polling it again answers `expired_token`.
 {token_id, expires_at}}` (with `token_id` and `expires_at` also at the top level, for older CLIs), or 401. It
 makes the user's personal organization on first sight.
 
-The link is the API's `CLAIMS_DEVICE_URL` (default `https://claims-repository.vercel.app/device`;
-`CLAIMS_DEVICE_VERIFICATION_URL` is still read when the new name is unset).
+The link is the API's `CLAIMS_DEVICE_URL` (`CLAIMS_DEVICE_VERIFICATION_URL` is still read when the new name is
+unset). A device page can approve only the codes of the API its site deployment calls, so each API names its
+own site:
+
+| API | `CLAIMS_DEVICE_URL` | Site deployment |
+| --- | --- | --- |
+| prod | `https://opendore.vercel.app/device` | Production |
+| QA | `https://opendore-staging.vercel.app/device` | The Vercel project's `staging` environment. It is behind Vercel Authentication, so only members of the Vercel team can open it |
+
+The code's default, `https://claims-repository.vercel.app/device`, redirects to the Production site.
 
 **`POST /v1/auth/logout`** (Bearer token) revokes that token.
 
@@ -186,7 +194,8 @@ the file, for unattended runs. The CLI never prints a token.
   that publishes as you. The approval page shows the requesting host and IP, the warning above is on the
   page, and every approval is audited.
 - **One identity.** The approver's email comes from the signed assertion, never from the request body.
-- **QA and prod share one database**, so a token works on both, as deposit keys do.
+- **QA and prod have separate databases** (since 2026-12-11), so a token works only on the API that issued it,
+  as deposit keys do. Sign in to each with its own `--api`.
 
 ## Tests
 
@@ -209,7 +218,8 @@ the file, for unattended runs. The CLI never prints a token.
 ./bin/odore logout
 ```
 
-`--api` defaults to `$CLAIMS_API`, else QA (`https://api-qa.hugeampkpnbi.org/api/opendore`). The API was at
+`--api` defaults to `$CLAIMS_API`, else QA (`https://api-qa.hugeampkpnbi.org/api/opendore`). Prod is
+`https://api-prod.hugeampkpnbi.org/api/opendore`. The API was at
 `/api/claims` before it became OpenDORE; the platform still routes that path to the same service, and a login
 saved under it is used for `/api/opendore` on the same host, so nobody has to sign in again.
 

@@ -36,7 +36,7 @@ Nothing stored is ever edited or deleted, except the membership of an OPEN objec
 reading the same database keeps working. Every write is keyed by content ids (insert-or-ignore), so applying a run
 again, or resuming one that stopped, changes nothing already done; the run's progress cursor only saves time. Run a
 new migration after every deploy that changes the vendored DAPPER, and again once every build that writes to the
-database runs that DAPPER (QA and prod share one database).
+database runs that DAPPER. QA and prod each have their own database, so each needs its own run.
 """
 from __future__ import annotations
 

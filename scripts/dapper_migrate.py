@@ -21,7 +21,7 @@ deposits and object releases, and the order of operations around a deploy.
     .venv/bin/python scripts/dapper_migrate.py cancel mig_... --db scratch.db
 
 Database: a SQLite file (--db) unless CLAIMS_MYSQL_HOST is set. On MySQL, `apply` also needs --confirm-mysql,
-because QA and prod share one database: apply there once, after the plan was reviewed.
+because that is a deployment's live database: apply to each (QA, prod) once, after its plan was reviewed.
 """
 from __future__ import annotations
 
@@ -165,7 +165,7 @@ def main(argv=None) -> int:
             report = run["plan"]
         elif args.command == "apply":
             if os.environ.get("CLAIMS_MYSQL_HOST") and not args.confirm_mysql:
-                raise SystemExit("apply on MySQL needs --confirm-mysql: QA and prod share one database")
+                raise SystemExit("apply on MySQL needs --confirm-mysql: that is a deployment's live database")
             versions = {}
             for item in args.release_version:
                 key, sep, ver = item.partition("=")

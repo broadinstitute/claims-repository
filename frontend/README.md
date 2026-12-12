@@ -75,6 +75,6 @@ npm run build
 
 ## Deploy (Vercel)
 
-Production: **https://claims-repository.vercel.app** (Vercel project `chase-yakaboskis-projects/claims-repository`, against the QA claims API). Deploy from this directory with `vercel deploy --prod` (CLI 47.2.2 or later); `.vercelignore` keeps local env files out of the upload.
+Production: **https://opendore.vercel.app** (Vercel project `chase-yakaboskis-projects/claims-repository`), which calls the prod API; `claims-repository.vercel.app` redirects to it. The project's `staging` environment, **https://opendore-staging.vercel.app**, calls the QA API and is behind Vercel Authentication. A push to `main` deploys Production and a push to `staging` deploys staging (`.github/workflows/frontend-deploy.yml`). On Vercel, `CLAIMS_API_URL` and `CLAIMS_ADMIN_GATEWAY_SECRET` have one value per environment; the other variables are shared. Deploy from this directory with `vercel deploy --prod` (CLI 47.2.2 or later); `.vercelignore` keeps local env files out of the upload.
 
 For a new deployment: framework Next.js (`vercel.json`). Set the production environment variables listed in [docs/admin-console.md](../docs/admin-console.md#configuration); `NEXTAUTH_URL` is not needed on Vercel, where NextAuth uses the request host. Then add `<production URL>/api/auth/callback/google` to the Google client's authorized redirect URIs.

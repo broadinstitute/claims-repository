@@ -13,8 +13,8 @@ The organization must exist (create a team organization on the site: Account, Or
 already in another organization is moved only with --move.
 
 Runs against the SQLite file --db names (default CLAIMS_DB, else ./claims.db), or MySQL when CLAIMS_MYSQL_HOST is
-set. QA and prod share one MySQL database, so a change there applies to both: --confirm-mysql is required to touch
-it at all, even for a dry run.
+set. That is a deployment's live database (QA and prod each have one): --confirm-mysql is required to touch it at
+all, even for a dry run.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ def main(argv=None) -> int:
     parser.add_argument("organization", help="the organization key, e.g. kpn")
     parser.add_argument("--db", help="a SQLite database file (ignored when CLAIMS_MYSQL_HOST is set)")
     parser.add_argument("--confirm-mysql", action="store_true",
-                        help="required when CLAIMS_MYSQL_HOST is set: QA and prod share that database")
+                        help="required when CLAIMS_MYSQL_HOST is set: that is a deployment's live database")
     parser.add_argument("--move", action="store_true", help="move a collection that is in another organization")
     parser.add_argument("--apply", action="store_true", help="make the change (default: a dry run)")
     args = parser.parse_args(argv)

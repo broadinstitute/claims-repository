@@ -443,7 +443,7 @@ Reads, GraphQL and collection queries need none.
 
   `issue` prints the key once. The service stores only its SHA-256, so a lost key is replaced, not
   recovered. The script writes to whichever database the `CLAIMS_*` environment selects; for MySQL it also
-  requires `--database <name>`, because QA and prod share one database and a key issued there works in both.
+  requires `--database <name>`, because QA and prod each have a database on the same cluster and a key works only in the one it was issued in.
 - **A missing, unknown or revoked key gets 401**, with one message for all three, before the body is read.
   Until a key has been issued, every deposit is refused.
 - **Every accepted bundle is a deposit record**: the key, the time, and each object with whether this

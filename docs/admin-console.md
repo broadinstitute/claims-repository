@@ -40,11 +40,12 @@ browser ──session cookie──▶ Next.js on Vercel ──signed assertion�
 | | `NEXTAUTH_URL` | The console's URL |
 | | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | The claims repository Google OAuth client |
 | | `ADMIN_EMAILS` | Approved admins: the only list. To add someone, edit it in the Vercel project settings and redeploy (`vercel deploy --prod`) |
-| | `CLAIMS_API_URL` | `https://api-qa.hugeampkpnbi.org/api/opendore` (or prod) |
-| | `CLAIMS_ADMIN_GATEWAY_SECRET` | Shared with the API |
+| | `CLAIMS_API_URL` | The API this deployment calls. Production: `https://api-prod.hugeampkpnbi.org/api/opendore`. The `staging` environment: `https://api-qa.hugeampkpnbi.org/api/opendore` |
+| | `CLAIMS_ADMIN_GATEWAY_SECRET` | Shared with the API that `CLAIMS_API_URL` names. QA's and prod's differ, so it has one value per Vercel environment |
+| | `CLAIMS_DOCS_API_URL` | The API address the docs and examples show. Production: the prod API. Unset on `staging`, where the site falls back to QA |
 | API (ECS) | `CLAIMS_ADMIN_GATEWAY_SECRET` | Same value, from the claims secret |
 | | `CLAIMS_ADMIN_EMAILS` | The API's admins (comma-separated): who may publish to a legacy collection (no organization) with `odore login`, and `is_admin` in `/v1/account/me`. Unset: no one. Not the console's list. See [Organizations](organizations.md) |
-| | `CLAIMS_DEVICE_URL` | The site's page for approving a CLI sign-in, printed by `odore login` (default `https://claims-repository.vercel.app/device`) |
+| | `CLAIMS_DEVICE_URL` | The site's page for approving a CLI sign-in, printed by `odore login`. Set it to the site that calls this API: prod `https://opendore.vercel.app/device`, QA `https://opendore-staging.vercel.app/device`. The default, `https://claims-repository.vercel.app/device`, redirects to the Production site, which approves prod codes only |
 | | `CLAIMS_COLLECTION_ROOTS` | Optional. Directories (separated by the system path separator) the Add collection flow may read. Unset by default, which keeps the deployment read-only: registration routes answer 403. Set it only on a machine whose disk holds the collection files, such as a local API. |
 | Google client | Authorized redirect URI | `<NEXTAUTH_URL>/api/auth/callback/google` |
 
@@ -58,7 +59,7 @@ Register `http://localhost:3000/api/auth/callback/google` on the client as well,
 - **List.** Each key with its id, state, who created it and when, how many deposits it has made and when it last deposited. The list never contains a key or a hash, and the table browser hides the hash column of `api_keys`.
 - **Revoke.** Stops new deposits with that key at once. Its past deposits stay attributed to it; nothing is un-deposited.
 - **Authority.** Issuing and revoking need the `admin_write` assertion, like registration; they are not gated by `CLAIMS_COLLECTION_ROOTS`. The admin's email comes from the signed assertion, never from the request body, and is recorded on the key and in the audit trail.
-- **One database for QA and prod.** A key issued from either console works in both environments.
+- **One database per environment.** QA and prod each have their own (since 2026-12-11), so a key works only in the environment whose console issued it.
 
 `scripts/api_key.py` does the same from a shell, for the first key or when the console is unavailable.
 

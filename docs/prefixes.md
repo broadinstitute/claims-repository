@@ -212,7 +212,7 @@ a named object collection. It is a dry run unless given `--apply`.
 - Each object keeps the deposit that first stored it. No stored document changes.
 - `--class` and `--deposit` narrow what it places; `--limit` caps it. Running it again places nothing new.
 - It needs `--db` for SQLite. On MySQL (`CLAIMS_MYSQL_HOST` set), `--apply` also needs `--confirm-mysql`, because
-  QA and prod share one database.
+  that is a deployment's live database.
 
 ## Before this is deployed
 
@@ -228,7 +228,8 @@ This change is on the `chase/opendor` branch. Do not deploy it until:
 4. **Uncollected objects are placed,** with `scripts/collect_objects.py`, dry run first.
 5. **The frontend reads the new members** (`collections`, `links`, `links_by_collection`, `prefixes`).
 
-QA and prod share one database and deploy apart. Until both run this version, the older one keeps accepting
+When this was written QA and prod shared one database and deployed apart (each has had its own since 2026-12-11).
+Until both run this version, the older one keeps accepting
 deposits with no collection; those objects stay uncollected until the script places them. Readers must accept
 `collections: []`.
 

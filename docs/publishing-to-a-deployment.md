@@ -49,7 +49,7 @@ flowchart LR
 | What is recorded | `published_by` and `publisher_token_id` on the release; per dataset, who registered it for which collection and where its index is (`dataset_indexes`); `release_publish_started` / `release_published` audit events. |
 | What the API trusts | Only the values read from the files (row values and their byte spans, edge ends) and each result file's name, sha256, size and location. Before recording a dataset it reads the index back and computes every identifier, gene set, metric and edge again from those values; any difference is refused. It also computes the Dataset, File, mint-context and release records itself. |
 | A recorded version | Immutable: pushing different content under a recorded version is refused. |
-| QA and prod | Share the database. A release pushed to QA is listed by prod too; prod serves it only once it runs this build and can read the bucket. Test with a test collection handle. |
+| QA and prod | Separate databases since 2026-12-11. A release pushed to one is not listed by the other: sign in to each API and push to it with its own `--api`. Each deployment must be able to read the bucket. |
 | Object collections | Not pushed: an object collection (`kind: objects`) is registered and filled through deposits with the same login, `odore objects register` and `odore objects deposit` ([Depositing objects](depositing-objects.md)). |
 | Out of scope | Releases already in MySQL (the current `pigean`) keep being served from MySQL. |
 

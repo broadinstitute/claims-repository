@@ -15,8 +15,8 @@ deposits at once and keeps the key's past deposits attributed to it.
 
 Runs against whichever backend the CLAIMS_* env selects: the SQLite file
 (CLAIMS_DB, default ./claims.db), or MySQL when CLAIMS_MYSQL_HOST is set. QA
-and prod share one MySQL database, so a key issued there works in both; to
-write to MySQL, add --database <name> to the issue or revoke command so a
+and prod each have a database on the same MySQL cluster, and a key works only in
+the one it was issued in; to write to MySQL, add --database <name> to the issue or revoke command so a
 stray environment variable cannot aim this at it by accident.
 """
 from __future__ import annotations
