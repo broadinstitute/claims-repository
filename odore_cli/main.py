@@ -12,7 +12,7 @@
     odore sources verify <collection dir> 2026.11.1
     odore query run pigean top-genes-with-sets --var trait=IBD --var topGenes=5
     odore serve --port 8100
-    odore login [--api URL] [--no-wait | --continue]     (also: odore whoami, odore logout)
+    odore login [--api prod|qa|URL] [--no-wait | --continue]   (default: prod; also: odore whoami, odore logout)
     odore objects register <collection dir> --api qa      (an object collection; needs odore login)
     odore objects deposit <collection dir> 2026.11.0 --api qa --from s3://bucket/prefix/ [--close]
     odore objects close|status <collection dir> 2026.11.0 --api qa
@@ -937,8 +937,11 @@ def _publish_once(args, collection_dir: Path, shard: str | None) -> dict:
 
 
 def _publish_api(args) -> str:
-    """The deployed service `--api` names (`qa` for QA): publishing to one is never a default."""
-    return auth.api_base(auth.QA if args.api == "qa" else args.api)
+    """The deployed service `--api` names (`prod`, `qa` or a URL). Publishing to one is never a default: callers
+    check that --api was given."""
+    if not args.api:
+        sys.exit("odore: --api is required to publish into a deployed service.")
+    return auth.api_base(args.api)
 
 
 def _publisher_token(args) -> str:
@@ -1129,7 +1132,7 @@ def cmd_query_run(args):
     if args.api:
         import urllib.request
 
-        base = args.api.rstrip("/")
+        base = auth.NAMED.get(args.api, args.api).rstrip("/")
         req = urllib.request.Request(base + path + ("?async=true" if args.run_async else ""),
                                      data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         out = json.loads(urllib.request.urlopen(req, timeout=300).read())
@@ -1210,7 +1213,7 @@ def main(argv=None):
     p.set_defaults(func=cmd_collection_init)
     p = collection.add_parser("docs", help="push the collection's markdown docs pages to a deployed service")
     p.add_argument("collection")
-    p.add_argument("--api", required=True, help="the deployed service (`qa`, or its base URL); needs `odore login`")
+    p.add_argument("--api", required=True, help="the deployed service (`prod`, `qa` or its base URL); needs `odore login`")
     p.add_argument("--org", help="the organization the collection belongs to (checked; docs/organizations.md)")
     p.set_defaults(func=docs_cli.cmd_collection_docs)
     p = collection.add_parser("validate", help="manifest, templates and queries; reads no data")
@@ -1239,7 +1242,7 @@ def main(argv=None):
     p.add_argument("--shard", help=argparse.SUPPRESS)
     p.add_argument("--workdir", help="where files are downloaded while their dataset is read (default: a temp dir)")
     p.add_argument("--allow-draft", action="store_true", help="publish even though TODOs are left")
-    p.add_argument("--api", help="publish into this deployed service instead (`qa`, or its base URL); needs "
+    p.add_argument("--api", help="publish into this deployed service instead (`prod`, `qa` or its base URL); needs "
                    "`odore login` (docs/publishing-to-a-deployment.md)")
     p.add_argument("--index-to", help="with --api: where the release's Parquet index goes (s3://bucket/prefix, a "
                    "bucket the service may read); the service serves from it and stores no rows")

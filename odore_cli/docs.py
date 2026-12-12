@@ -77,7 +77,7 @@ def cmd_collection_docs(args) -> None:
     if not sent:
         print(f"note         {col.key} lists no docs pages (collection.yaml `docs:`); sending none removes any the "
               "service has", flush=True)
-    api = auth.api_base(auth.QA if args.api == "qa" else args.api)
+    api = auth.api_base(args.api)
     token = auth.token_for(api)
     if not token:
         sys.exit(f"odore: not signed in to {api}. Run `odore login --api {api}` first.")

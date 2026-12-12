@@ -205,7 +205,7 @@ the file, for unattended runs. The CLI never prints a token.
 - **Console (vitest):** the policy allows the new paths and no others.
 - **CLI:** login against an in-process API with a test approver; `--no-wait` and `--continue`; the
   credentials file mode; `CLAIMS_TOKEN`.
-- **End to end:** `odore login` from a remote server against QA, approved in the console, then
+- **End to end:** `odore login --api qa` from a remote server against QA, approved in the console, then
   `odore whoami`.
 
 ## Using it
@@ -218,8 +218,9 @@ the file, for unattended runs. The CLI never prints a token.
 ./bin/odore logout
 ```
 
-`--api` defaults to `$CLAIMS_API`, else QA (`https://api-qa.hugeampkpnbi.org/api/opendore`). Prod is
-`https://api-prod.hugeampkpnbi.org/api/opendore`. The API was at
+`--api` takes `prod`, `qa` or a URL, on every command that has it. It defaults to `$CLAIMS_API`, else prod
+(`https://api-prod.hugeampkpnbi.org/api/opendore`); QA is `https://api-qa.hugeampkpnbi.org/api/opendore`.
+A login belongs to the API it was made on, so sign in to each one you publish to. The API was at
 `/api/claims` before it became OpenDORE; the platform still routes that path to the same service, and a login
 saved under it is used for `/api/opendore` on the same host, so nobody has to sign in again.
 

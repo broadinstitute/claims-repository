@@ -1,10 +1,12 @@
 """odore login / whoami / logout: device-code sign-in to a deployed OpenDORE API (docs/cli-login.md).
 
-    odore login [--api URL]             prints a link and a code, waits for approval, saves the token
+    odore login [--api prod|qa|URL]     prints a link and a code, waits for approval, saves the token
     odore login --no-wait               prints the link and code and returns at once
     odore login --continue              waits for that code's approval and saves the token
-    odore whoami [--api URL]             the email, its organizations (docs/organizations.md) and the token's expiry
-    odore logout [--api URL]
+    odore whoami [--api prod|qa|URL]     the email, its organizations (docs/organizations.md) and the token's expiry
+    odore logout [--api prod|qa|URL]
+
+Without --api (and without $CLAIMS_API) these use the production API.
 
 Tokens are kept in ~/.config/odore/credentials.json (or $XDG_CONFIG_HOME/odore), mode 0600, one per API
 base URL. When that file does not exist but the one the CLI kept under its old name (`claims`,
@@ -24,7 +26,11 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+PROD = "https://api-prod.hugeampkpnbi.org/api/opendore"
 QA = "https://api-qa.hugeampkpnbi.org/api/opendore"
+# The names --api (and $CLAIMS_API) accept in place of a URL. Each deployment has its own database, so a login,
+# a key and a release belong to one of them.
+NAMED = {"prod": PROD, "qa": QA}
 # The path the API had before it became OpenDORE; dig-service-platform still routes it to the same service, so a
 # login saved under it is good for the new one.
 OLD_PATH, NEW_PATH = "/api/claims", "/api/opendore"
@@ -32,8 +38,10 @@ CLIENT = "odore-cli/1"
 
 
 def api_base(value: str | None) -> str:
-    """The API base URL: --api, else $CLAIMS_API, else QA; without a trailing slash or /v1."""
-    base = (value or os.environ.get("CLAIMS_API") or QA).strip().rstrip("/")
+    """The API base URL: --api (`prod`, `qa` or a URL), else $CLAIMS_API, else prod; without a trailing slash or
+    /v1."""
+    base = (value or os.environ.get("CLAIMS_API") or PROD).strip()
+    base = NAMED.get(base, base).rstrip("/")
     if base.endswith("/v1"):
         base = base[:-3]
     try:
@@ -260,13 +268,14 @@ def cmd_logout(args) -> None:
 
 def add_commands(sub) -> None:
     p = sub.add_parser("login", help="sign in to a deployed OpenDORE API with a device code")
-    p.add_argument("--api", help=f"the API's base URL (default: $CLAIMS_API, else {QA})")
+    api_help = f"`prod`, `qa` or the API's base URL (default: $CLAIMS_API, else prod, {PROD})"
+    p.add_argument("--api", help=api_help)
     p.add_argument("--no-wait", action="store_true", help="print the link and code and return; finish with --continue")
     p.add_argument("--continue", dest="resume", action="store_true", help="finish a sign-in started with --no-wait")
     p.set_defaults(func=cmd_login)
     p = sub.add_parser("whoami", help="who this machine is signed in as")
-    p.add_argument("--api", help="the API's base URL (default: $CLAIMS_API, else QA)")
+    p.add_argument("--api", help=api_help)
     p.set_defaults(func=cmd_whoami)
     p = sub.add_parser("logout", help="revoke this machine's token and forget it")
-    p.add_argument("--api", help="the API's base URL (default: $CLAIMS_API, else QA)")
+    p.add_argument("--api", help=api_help)
     p.set_defaults(func=cmd_logout)
