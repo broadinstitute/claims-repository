@@ -133,7 +133,7 @@ def _detail(answer: dict) -> str:
 
 
 def _api_base(args) -> str:
-    return auth.api_base(auth.QA if args.api == "qa" else args.api)
+    return auth.api_base(args.api)
 
 
 def _login(args) -> Api:
@@ -568,7 +568,7 @@ def cmd_status(args) -> None:
 def add_commands(sub) -> None:
     group = sub.add_parser("objects", help="register and fill an object collection (kind: objects) of a deployed "
                                            "service, with `odore login`").add_subparsers(dest="cmd", required=True)
-    api_help = "the deployed service: `qa`, or its base URL"
+    api_help = "the deployed service: `prod`, `qa` or its base URL"
     key_help = ("send deposits, open and close with the deposit key in this environment variable (e.g. "
                 "CLAIMS_API_KEY; the key needs a grant for the collection) instead of the login")
 

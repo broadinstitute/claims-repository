@@ -217,14 +217,15 @@ dataset's Parquet index goes to that bucket, and QA records only where it is; th
 published it ([publishing-to-a-deployment.md](publishing-to-a-deployment.md)):
 
 ```bash
-./bin/odore login                                          # approve the code in the admin console
+./bin/odore login --api qa                                 # approve the code on the site's /device page
 I=s3://cyaka-claims-index-test/pigean-<library>             # QA's test bucket
 ./bin/odore release publish $C 2026.12.1 --api qa --index-to $I --first 1
 ./bin/odore release publish $C 2026.12.1 --api qa --index-to $I --workers 4 --workdir $HOME/claims-local/work
 ```
 
 QA and prod have separate databases (since 2026-12-11), so a release published into QA is not listed by prod.
-To publish into prod, sign in to it and publish to it: `--api https://api-prod.hugeampkpnbi.org/api/opendore` on both commands.
+To publish into prod, sign in to it and publish to it: `--api prod` on both commands (`odore login` alone signs
+in to prod).
 
 Serve the deployment and use the API:
 

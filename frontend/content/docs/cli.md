@@ -50,7 +50,7 @@ odore login --api {{api}} --continue
 
 The token lasts 30 days. It is saved in `~/.config/odore/credentials.json` (or `$XDG_CONFIG_HOME/odore/credentials.json`; mode 0600), one per API URL. If that file is missing, the CLI still reads a token saved by the older `claims` command in `~/.config/claims/credentials.json`. Set `CLAIMS_TOKEN` to use a token without the file, for unattended runs. The CLI never prints a token.
 
-`--api` on `login`, `whoami` and `logout` takes a URL. Without it the CLI uses `$CLAIMS_API`, else the QA API. The `objects`, `release publish` and `collection docs` commands also accept `qa` as a shortcut for the QA API.
+`--api` takes `prod`, `qa` or a URL on every command that has it. On `login`, `whoami` and `logout` it is optional: without it the CLI uses `$CLAIMS_API`, else the production API. Each API has its own sign-ins, so sign in to the one you publish to.
 
 ### See who you are
 
@@ -133,7 +133,7 @@ The first publish sends one dataset. The release is not served until every datas
 | Command | Options |
 | --- | --- |
 | `odore release plan DIR --version V` | `--where 'row_kind: metric > value'` (repeatable) bounds which rows are kept; `--only IBD,HEIGHT` includes only these dimension values. Reads no file contents. |
-| `odore release publish DIR V` | `--api URL` (or `qa`) publishes into that service, and then `--index-to s3://bucket/prefix` is required. `--first N`, `--workers N`, `--workdir DIR`, `--allow-draft` (publish with TODOs left), `--quiet`, `--org KEY` (new: needs the current CLI and API). |
+| `odore release publish DIR V` | `--api URL` (or `prod`, `qa`) publishes into that service, and then `--index-to s3://bucket/prefix` is required. `--first N`, `--workers N`, `--workdir DIR`, `--allow-draft` (publish with TODOs left), `--quiet`, `--org KEY` (new: needs the current CLI and API). |
 
 Without `--api`, `release publish` builds the release in the local deployment only, and `odore release status DIR V` reports its progress there.
 

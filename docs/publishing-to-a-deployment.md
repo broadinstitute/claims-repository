@@ -56,7 +56,7 @@ flowchart LR
 ## The flow
 
 ```text
-server$ odore login                                                  # once per 30 days
+server$ odore login --api qa                                         # once per 30 days; without --api: prod
 server$ odore release plan    $C 2026.12.0                           # as for a local deployment
 server$ odore release publish $C 2026.12.0 --api qa \
           --index-to s3://<owner bucket>/<prefix> --first 1           # one dataset; not served yet

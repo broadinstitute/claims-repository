@@ -134,7 +134,8 @@ def test_only_https_or_this_machine():
         with pytest.raises(SystemExit, match="not an https URL"):
             auth.api_base(bad)
     assert auth.api_base("http://localhost:8110") == "http://localhost:8110"
-    assert auth.api_base(None) == auth.QA
+    assert auth.api_base(None) == auth.PROD and auth.PROD.endswith("/api/opendore")
+    assert auth.api_base("prod") == auth.PROD and auth.api_base("qa") == auth.QA != auth.PROD
     assert auth.api_base("https://x.example.org/api/claims/v1/") == "https://x.example.org/api/claims"
 
 
